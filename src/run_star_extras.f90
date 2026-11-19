@@ -15,7 +15,9 @@
 
 ! Heats a cooling white dwarf with PBHs sitting at its centre, following
 ! source.py. Settings live in inlist_project. The PBH mass is held fixed,
-! so they never evaporate.
+! so they never evaporate. Only the secondary (Hazma) spectrum is used: it
+! already holds the primary photons and electrons and the muon decay
+! products; everything else the PBH emits (neutrinos, gravitons, DM) escapes.
 
 module run_star_extras
 
@@ -33,7 +35,7 @@ module run_star_extras
    ! set once from the spectra at startup
    logical :: spectra_loaded = .false.
    real(dp), allocatable :: E_sec(:), dNe_half(:)   ! half of the e- spectrum goes to e+
-   real(dp) :: L_pri_GeV = 0d0, L_phot_GeV = 0d0, L_pos0_GeV = 0d0, Ne_rate = 0d0
+   real(dp) :: L_phot_GeV = 0d0, L_pos0_GeV = 0d0, Ne_rate = 0d0
 
 contains
 
@@ -85,7 +87,7 @@ contains
       logical, allocatable :: mask(:)
       real(dp) :: L_GeV
 
-      L_GeV = L_pri_GeV + L_phot_GeV
+      L_GeV = L_phot_GeV
 
       ! electrons below the Fermi sea are blocked; the rest give up E_kin - E_F
       Ek = E_sec - m_e_GeV
@@ -144,42 +146,16 @@ contains
    subroutine load_pbh_spectra(s, ierr)
       type(star_info), pointer :: s
       integer, intent(out) :: ierr
-      character(len=strlen) :: dir, f_pri, f_sec
+      character(len=strlen) :: dir, f_sec
       character(len=32) :: mstr
       character(len=32), allocatable :: names(:)
-      real(dp), allocatable :: tab(:,:), E(:), dN(:)
+      real(dp), allocatable :: tab(:,:)
       integer :: j, ncol
-      real(dp) :: m
 
       ierr = 0
       call format_pbh_mass(s% x_ctrl(1), mstr)
       dir = trim(s% x_character_ctrl(1)) // '/M' // trim(mstr)
-      f_pri = trim(dir) // '/instantaneous_primary_spectra.txt'
       f_sec = trim(dir) // '/instantaneous_secondary_spectra.txt'
-
-      call read_blackhawk_table(f_pri, names, tab, ncol, ierr)
-      if (ierr /= 0) return
-      E = tab(:,1)
-      L_pri_GeV = 0d0
-      do j = 2, ncol
-         select case (trim(names(j)))
-         case ('graviton', 'DM', 'neutrinos')
-            ! these escape
-         case ('photon', 'electron')
-            ! counted in the secondary spectrum
-         case ('gluons', 'higgs', 'Z0')
-            ! no antiparticle
-            dN = tab(:,j)
-            L_pri_GeV = L_pri_GeV + trapz(dN*E, E)
-         case default
-            ! particle plus antiparticle, as in source.py
-            m = rest_mass_GeV(trim(names(j)), ierr)
-            if (ierr /= 0) return
-            dN = tab(:,j)
-            L_pri_GeV = L_pri_GeV + trapz(dN*(2d0*E - m), E)
-         end select
-      end do
-
 
       call read_blackhawk_table(f_sec, names, tab, ncol, ierr)
       if (ierr /= 0) return
@@ -207,7 +183,6 @@ contains
       write(*,'(a,1pe12.4)') ' number of PBHs N        : ', s% x_ctrl(2)
       write(*,'(a,1pe12.4)') ' Hawking T [K]           : ', &
          (planck_h/(2d0*pi)) * clight**3 / (8d0*pi*standard_cgrav*s% x_ctrl(1)*kerg)
-      write(*,'(a,1pe12.4)') ' L_primary   [erg/s/PBH] : ', L_pri_GeV*GEV_TO_ERG
       write(*,'(a,1pe12.4)') ' L_photon    [erg/s/PBH] : ', L_phot_GeV*GEV_TO_ERG
       write(*,'(a,1pe12.4)') ' L_e+(E_int=0)[erg/s/PBH]: ', L_pos0_GeV*GEV_TO_ERG
       write(*,'(a,1pe12.4)') ' L(E_F=0,E_int=0) [erg/s/PBH]: ', pbh_L_one(0d0, 0d0)
@@ -304,32 +279,6 @@ contains
          end if
       end do
    end function find_col
-
-
-   ! rest masses in GeV, same as constants.py
-   real(dp) function rest_mass_GeV(nm, ierr) result(m)
-      character(len=*), intent(in) :: nm
-      integer, intent(inout) :: ierr
-      select case (nm)
-      case ('higgs');    m = 125.2d0
-      case ('W+-');      m = 80.3692d0
-      case ('Z0');       m = 91.188d0
-      case ('electron'); m = 0.511d-3
-      case ('muon');     m = 105.66d-3
-      case ('tau');      m = 1.77693d0
-      case ('up');       m = 2.16d-3
-      case ('down');     m = 4.7d-3
-      case ('charm');    m = 1.273d0
-      case ('top');      m = 172.57d0
-      case ('strange');  m = 93.5d-3
-      case ('bottom');   m = 4.183d0
-      case ('gluons');   m = 0d0
-      case default
-         m = 0d0
-         write(*,*) 'PBH: no rest mass for species "', nm, '"'
-         ierr = -1
-      end select
-   end function rest_mass_GeV
 
 
    ! 5e14 -> '5e+14', to match BlackHawk's folder names
