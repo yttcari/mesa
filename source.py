@@ -6,6 +6,9 @@ from scipy.special import erf
 
 hbar = h / (2 * np.pi)
 
+# BlackHawk Hazma results dir, from paths.env (run `source paths.env` first)
+SPECTRA_ROOT = os.environ.get("PBH_SPECTRA_DIR", "")
+
 class proton_decay:
 	def __init__(self, k, **kwargs):
 		self.k = k # s-1
@@ -35,7 +38,9 @@ class BasePBH:
 
 	def get_spectra(self, spectra_type):
 		mass = f"{self.pbhM:.0e}"
-		spectra_dir = f"/Users/caritsang/Desktop/FYP/PBH_WD/blackhawk_v2.3/results/Hazma/M{mass}/instantaneous_{spectra_type}_spectra.txt"
+		if not SPECTRA_ROOT:
+			raise RuntimeError("PBH_SPECTRA_DIR is not set: run `source paths.env` first")
+		spectra_dir = os.path.join(SPECTRA_ROOT, f"M{mass}", f"instantaneous_{spectra_type}_spectra.txt")
 
 		if not os.path.exists(spectra_dir):
 			print(f"The entered PBH mass has no {spectra_type} spectra computed. Please compute it using BlackHawk before you run this. TERMINATE")

@@ -402,7 +402,7 @@ contains
    integer function how_many_extra_history_columns(id)
       integer, intent(in) :: id
       ! MESA's own extra_L column already gives the PBH power
-      how_many_extra_history_columns = 0
+      how_many_extra_history_columns = 1
    end function how_many_extra_history_columns
 
 
@@ -411,7 +411,13 @@ contains
       character (len=maxlen_history_column_name) :: names(n)
       real(dp) :: vals(n)
       integer, intent(out) :: ierr
+      type(star_info), pointer :: s
       ierr = 0
+      call star_ptr(id, s, ierr)
+      if (ierr /= 0) return
+      ! crystallized mass fraction (boundary set by MESA's phase separation; <0 before it starts)
+      names(1) = 'crystal_mass_frac'
+      vals(1)  = max(0d0, s% crystal_core_boundary_mass) / s% mstar
    end subroutine data_for_extra_history_columns
 
 

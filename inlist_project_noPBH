@@ -47,7 +47,7 @@ x_ctrl(3) = 0d0 ! deposition mass [Msun]; <= 0 : innermost zone only
 x_logical_ctrl(1) = .true.
 x_ctrl(4) = 1d9 ! minimum age before the floor stop [yr]
 x_ctrl(5) = 1d-2 ! tolerance tol
-x_character_ctrl(1) = '/Users/caritsang/Desktop/FYP/PBH_WD/blackhawk_v2.3/results/Hazma'
+! x_character_ctrl(1) (BlackHawk spectra dir) is set in inlist_paths, from paths.env
 ! ---------------- atmosphere ----------------
 atm_option = 'table'
 atm_table = 'WD_tau_25' ! Rohrmann+11 DA tables, BC at tau = 25

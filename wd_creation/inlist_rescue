@@ -1,0 +1,37 @@
+! inlist_rescue -- extra controls used only when a stage fails once.
+! make_wd.sh adds this as a 3rd controls inlist and reruns that stage.
+! Trades some accuracy for robustness; fine for building the progenitor,
+! the WD cooling itself uses ../inlist_project.
+
+&star_job
+/ ! end of star_job namelist
+
+&eos
+/ ! end of eos namelist
+
+&kap
+/ ! end of kap namelist
+
+&controls
+      ! coarser mesh and looser step control
+      mesh_delta_coeff = 2.0
+      varcontrol_target = 3d-3
+      dX_nuc_drop_limit = 1d-1
+      delta_lgL_He_limit = 0.1d0
+
+      ! help the solver with the extended AGB envelope
+      use_superad_reduction = .true.
+      Pextra_factor = 3
+      okay_to_reduce_gradT_excess = .true.
+      gradT_excess_lambda1 = -1
+
+      ! more tolerant solver
+      ignore_too_large_correction = .true.
+      convergence_ignore_equL_residuals = .true.
+      solver_iters_timestep_limit = 15
+      retry_limit = 300
+      min_timestep_limit = 1d-20
+/ ! end of controls namelist
+
+&pgstar
+/ ! end of pgstar namelist

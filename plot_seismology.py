@@ -1,5 +1,5 @@
 """
-$ python plot_seismology.py LOGS_with_pbh LOGS_without_pbh
+$ python plot_seismology.py [LOGS_dir ...]
 """
 import sys
 
@@ -27,15 +27,23 @@ def pdot_track(log_dir, P, a):
     return 10**h.log_Teff[keep], P * dlnP
 
 
-runs = sys.argv[1:] or ["LOGS"]
-labels = ["with PBHs", "no PBHs"]
+runs = sys.argv[1:] or ["LOGS", "LOGS_nopbh"]
 P = 215.0
 
+info = {}
+for log_dir in runs:
+    h = mr.MesaData(f"{log_dir}/history.data")
+    pbh = "log_extra_L" in h.bulk_names and np.any(h.log_extra_L > -50)
+    info[log_dir] = (round(h.star_mass[0], 2), pbh)
+colour = {m: f"C{i}" for i, m in enumerate(sorted({m for m, _ in info.values()}))}
+
 fig, ax = plt.subplots(figsize=(7, 5), constrained_layout=True)
-for log_dir, label, color in zip(runs, labels, ["C3", "C0"]):
+for log_dir, (M, pbh) in info.items():
     teff, lo = pdot_track(log_dir, P, a=0.5)
     _, hi = pdot_track(log_dir, P, a=1.0)
-    ax.fill_between(teff, lo, hi, color=color, alpha=0.3, label=f"model, {label}")
+    label = f"{M:.2f} $M_\\odot$, " + ("PBHs" if pbh else "no PBHs")
+    ax.fill_between(teff, lo, hi, color=colour[M], alpha=0.35 if pbh else 0.15,
+                    hatch=None if pbh else "//", label=label)
 
 for (name, o), marker in zip(OBSERVED.items(), ["o", "s"]):
     ax.errorbar(o["Teff"], o["Pdot"], xerr=o["dTeff"], yerr=o["err"],

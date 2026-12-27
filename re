@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 
-shopt -u expand_aliases 
+shopt -u expand_aliases
+
+./set_paths.sh || exit 1   # paths.env -> inlist_paths
 
 photo_directory=photos
 

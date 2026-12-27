@@ -1,0 +1,51 @@
+# Only source goes to git: Fortran, inlists, column lists, scripts, the starting
+# model co_wd_settled.mod, validation/targets.csv and the report .tex files.
+# Everything below is rebuilt (./mk), regenerated (run the scripts), or machine-specific.
+
+# ---- hidden and OS files (macOS ._*, .mesa_temp_cache, .run_population.lock, ...)
+.*
+!.gitignore
+__pycache__/
+*.pyc
+
+# ---- machine-specific paths: copy paths.env.example to paths.env on each machine
+paths.env
+inlist_paths
+
+# ---- build products (./mk); the makefiles are kept
+star
+**/make/*.o
+**/make/*.mod
+**/make/*.smod
+
+# ---- MESA output
+LOGS*/
+photos*/
+png/
+restart_photo
+wd_final*.mod
+co_wd_M*.mod
+runs/
+wd_creation/M[0-9]*/
+wd_creation/M[0-9]*.started
+
+# ---- logs, figures, analysis output
+*.log
+*.png
+*.pgf
+img/
+observables/out/
+validation/out/
+
+# ---- LaTeX build files and PDFs (rebuild from the .tex)
+*.pdf
+*.aux
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# ---- backups
+*.bak
+*.bak_*

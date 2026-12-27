@@ -92,7 +92,11 @@
       use_gold2_tolerances = .true.
 
       varcontrol_target = 1d-3
-      dX_nuc_drop_limit = 3d-2
+      ! dX/X h1 in the RGB/AGB H shell was the limiter on >80% of steps
+      ! (dt ~ 300 yr at the RGB tip). Use the MESA default limit and ignore
+      ! species below 1% so trace H in the shell tail does not set dt.
+      dX_nuc_drop_limit = 5d-2
+      dX_nuc_drop_min_X_limit = 1d-2
       delta_HR_limit = 0.1
 
       delta_XC_cntr_limit = 0.02d0

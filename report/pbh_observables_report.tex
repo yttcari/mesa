@@ -1,0 +1,250 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{float}
+\graphicspath{{../observables/out/}{../validation/out/}}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+
+\newcommand{\Msun}{\mathrm{M}_\odot}
+\newcommand{\Lsun}{\mathrm{L}_\odot}
+\newcommand{\Teff}{T_\mathrm{eff}}
+\newcommand{\Lpbh}{L_\mathrm{PBH}}
+\newcommand{\Mpbh}{M_\mathrm{PBH}}
+\newcommand{\dPi}{\Delta\Pi_1}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+
+\title{Primordial Black Holes in White Dwarfs:\\ Which Observables Change?\\[4pt]
+\large Status report on the single-white-dwarf observables computation}
+\date{24 November 2026}
+\author{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We compare MESA cooling tracks of a $0.611\,\Msun$ CO white dwarf (WD) with and
+without $N$ central primordial black holes (PBHs) of mass $\Mpbh=5\times10^{14}$\,g
+heating the core by Hawking radiation. A PBH-heated WD looks normal in a single
+snapshot (surface gravity, radius and HR-diagram position are unchanged at fixed $\Teff$)
+but cools on a different clock: it stops dimming at $L=\Lpbh$, appears too young,
+has a slower ZZ Ceti period drift, and crystallizes late or never. The luminosity floor is
+the strongest single-star test and excludes $N\gtrsim2\times10^{11}$ for this PBH mass,
+consistent between MESA and an independent semi-analytic calculation.
+The computation is \emph{not complete}: three of five tracks ($N=10^{10},10^{11},10^{12}$)
+crashed at the onset of crystallization.
+\end{abstract}
+
+%======================================================================
+\section{Status}
+Only two of five cooling tracks reached the age of the Universe (Table~\ref{tab:status}).
+The three low-$N$ runs stopped with \code{min_timestep_limit} at 1.8--2.1\,Gyr, exactly where
+the no-PBH star begins to crystallize (first solid at 1.94\,Gyr, $\Teff\simeq6350$\,K,
+$\log T_c=6.58$). Their late-time observables are missing, and some verdicts in the
+automatic summary (\code{observables/out/observables_summary.txt}) are artifacts of these crashes
+(Section~\ref{sec:results}).
+
+\begin{table}[H]
+\centering
+\caption{Status of the cooling runs in \code{runs/obs_N*}.}
+\label{tab:status}
+\begin{tabular}{lllll}
+\toprule
+Run & Status & Stopped at & $\Teff$ at stop & Usable for \\
+\midrule
+$N=0$ (no PBH)  & finished & 13.8\,Gyr (max age) & 2630\,K & reference, full track \\
+$N=10^{10}$     & crashed  & 1.83\,Gyr & 6482\,K & hot/warm phase only \\
+$N=10^{11}$     & crashed  & 1.86\,Gyr & 6453\,K & hot/warm phase only \\
+$N=10^{12}$     & crashed  & 2.12\,Gyr & 6332\,K & hot/warm phase only \\
+$N=10^{13}$     & finished & 13.8\,Gyr (max age) & 7515\,K & full track \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The progenitor mass grid (\code{run_population.sh}, $M_i=1.5$--$6\,\Msun$) was also interrupted
+during its first stages on 23 November. All results below are for one WD mass and one PBH mass.
+
+%======================================================================
+\section{Goal and setup}
+The goal is to identify which WD observables change when $N$ PBHs sit at the centre.
+The method is a controlled A/B comparison: identical stars, only $N$ differs.
+
+\begin{itemize}[nosep]
+\item \textbf{Star:} one $0.611\,\Msun$ CO WD; every run starts from \code{co_wd_settled.mod}.
+\item \textbf{Heating:} \code{src/run_star_extras.f90} deposits
+  \begin{equation}
+    \Lpbh = N\,L_\mathrm{one}(\Mpbh)
+  \end{equation}
+  in the innermost zone, with $L_\mathrm{one}$ from BlackHawk (Hazma) photon and electron
+  spectra and the local central conditions.
+\item \textbf{PBH mass:} $\Mpbh=5\times10^{14}$\,g, giving
+  $\Lpbh = 4.23\times10^{-7}\,(N/10^{10})\,\Lsun$.
+\item \textbf{Grid:} $N=0,10^{10},10^{11},10^{12},10^{13}$; no luminosity-floor stop,
+  each run to 13.8\,Gyr or $\log L/\Lsun=-6$.
+\item \textbf{Pipeline:} \code{observables/run_observables.sh} runs MESA, then
+  \code{observables/analyze_observables.py} compares each PBH track with $N=0$.
+\end{itemize}
+
+%======================================================================
+\section{Observables and tests}
+PBH heating is expected to act on \emph{time}, not on \emph{structure}, so observables are
+split into two groups. Each difference from $N=0$ is divided by an assumed $1\sigma$
+observational precision; a ratio above 1 is called detectable.
+
+\begin{table}[H]
+\centering
+\caption{Observables compared. Precisions are assumptions (\code{PREC} in the analysis script).}
+\label{tab:obs}
+\begin{tabularx}{\textwidth}{Xlll}
+\toprule
+Observable & Group & Comparison & Precision \\
+\midrule
+Cooling age inferred from $L$ vs.\ true age & signature & true age 1, 3, 10 Gyr & 10\% \\
+ZZ Ceti period drift $\dot P$ & signature & ratio at $\Teff=11630$\,K (G117-B15A) & 16\% \\
+Crystallization onset age & signature & age at 1\% solid mass & 10\% \\
+Luminosity / $\Teff$ floor & signature & vs.\ coolest known WD & 3050\,K \\
+$\log g$ & null test & same $\Teff$ & 0.05 dex \\
+Radius $R$ & null test & same $\Teff$ & 3\% \\
+$L$ at given $\Teff$ (HR position) & null test & same $\Teff$ & 0.03 dex \\
+$\ell=1$ period spacing $\dPi$ & null test & same $\Teff$ & 1\% \\
+Crystallized mass fraction & null test & same $\Teff$ & 0.10 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Signatures are where the PBH should show up. Null tests check that a PBH-heated WD still looks
+like a normal WD in a single snapshot; if they pass, the effect is invisible to spectroscopy and
+Gaia astrometry alone. The $\dot P$ ratio is estimated from the track as
+\begin{equation}
+  \frac{d\ln P}{dt} \simeq -a\,\frac{d\ln T_c}{dt} + \frac{d\ln R}{dt}, \qquad a=0.75,
+\end{equation}
+evaluated at the same $\Teff$ in both tracks.
+
+%======================================================================
+\section{Validation}
+\subsection{Independent semi-analytic bounds}
+\code{validation/single_wd_bounds.py} recomputes $L_\mathrm{one}$ in Python with the same formula
+as the Fortran and converts observed WDs into a maximum PBH number at $2\sigma$.
+For the floor, $N_\mathrm{max}=L_\mathrm{obs}/L_\mathrm{one}$; for the period drift,
+$\dot P_\mathrm{PBH}/\dot P_\mathrm{std}\simeq 1-\Lpbh/L$.
+
+\begin{table}[H]
+\centering
+\caption{Single-WD bounds for $\Mpbh=5\times10^{14}$\,g (\code{validation/out/Nmax_single_wd.csv}).}
+\label{tab:bounds}
+\begin{tabular}{lll}
+\toprule
+Target & Test & $N_\mathrm{max}$ \\
+\midrule
+WD J2147$-$4035 ($\Teff=3050$\,K, $\log L=-5.0$) & luminosity floor & $2.4\times10^{11}$ \\
+Disk WD luminosity-function cutoff ($\log L=-4.5$) & luminosity floor & $7.5\times10^{11}$ \\
+G117-B15A ($\dot P=(5.12\pm0.82)\times10^{-15}$) & period drift & $2.0\times10^{13}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{Nmax_single_wd.png}
+\caption{Semi-analytic $N_\mathrm{max}(\Mpbh)$ from single white dwarfs.}
+\end{figure}
+
+\subsection{Cross-checks}
+\begin{enumerate}[nosep]
+\item \textbf{Period drift.} For $N=10^{13}$ at 11630\,K the analytic estimate gives
+  $\dot P$ ratio $\approx0.84$; MESA gives 0.78. Same sign and size (agreement $\sim7\%$).
+\item \textbf{Floor.} MESA gives a floor of 4241\,K for $N=10^{12}$, above 3050\,K, hence excluded,
+  matching the analytic $N_\mathrm{max}=2.4\times10^{11}$.
+\item \textbf{Numerical noise.} At $N=10^{10}$ the heating is $\sim10^{-4}$ of $L$ at 12000\,K,
+  so all differences should vanish. They do, except $\dPi$, which differs by 0.2--0.7\%.
+  This sets the model noise on $\dPi$ at $\approx0.5\%$, half the assumed precision.
+\item \textbf{Energy conservation.} The finished runs end with
+  $\log(\text{relative energy error})=-3.3$ ($N=0$) and $-3.7$ ($N=10^{13}$).
+\end{enumerate}
+
+%======================================================================
+\section{Results}\label{sec:results}
+A PBH-heated WD looks normal in a snapshot but cools on the wrong clock.
+$\log g$, $R$ and HR position at fixed $\Teff$ are unchanged for every $N$ tested.
+Age-dependent observables respond from about $N=10^{12}$ (Table~\ref{tab:results}).
+
+\begin{table}[H]
+\centering
+\caption{Re-checked verdicts. Significance in units of the assumed precision is given in parentheses.}
+\label{tab:results}
+\small
+\begin{tabularx}{\textwidth}{lXXXX}
+\toprule
+Observable & $N=10^{10}$ & $N=10^{11}$ & $N=10^{12}$ & $N=10^{13}$ \\
+\midrule
+Inferred/true age at 1\,Gyr & 1.00 & 1.00 & 0.97 (0.3$\sigma$) & 0.79 (2.1$\sigma$) \\
+Inferred/true age at 10\,Gyr & crashed & crashed & crashed & 0.13 (8.8$\sigma$) \\
+$\dot P$ ratio at 11630\,K & 1.00 & 0.995 & 0.97 (0.2$\sigma$) & 0.78 (1.4$\sigma$) \\
+$\Teff$ floor & none within 13.8 Gyr & none within 13.8 Gyr & 4241\,K, excluded & 7457\,K, excluded \\
+Crystallization & unknown (crashed) & unknown & unknown & none by 13.8 Gyr ($N=0$: 96\%) \\
+$\dPi$ at same $\Teff$ & 0.3\% (noise) & 0.7\% & 1.4\% & 3.2\% \\
+$\log g$, $R$, $L$ at same $\Teff$ & pass & pass & pass & pass \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+For $N=10^{13}$ the star stops dimming at $\log L\simeq-3.36$: at 3, 10 and 13.8\,Gyr it has
+$\Teff=7607$, 7517 and 7515\,K, against 5624, 3792 and 2630\,K without PBHs.
+
+\paragraph{Corrections to the automatic summary.}
+\begin{itemize}[nosep]
+\item Crystallization flagged ``DETECTABLE'' for $N=10^{10}$--$10^{12}$ is wrong: those runs stopped
+  before the no-PBH onset (2.03\,Gyr), so the onset is undefined, not shifted. Only $N=10^{13}$ is
+  a real result: the core stays at $\log T_c=6.74$ and never freezes.
+\item $\dPi$ difference of 11\% for $N=10^{12}$ is a crash artifact from the last models before the
+  crash; above them the largest difference is 1.9\%.
+\item $\dPi$ is not a clean null test: it changes by 1.4--3.2\% at the G117-B15A temperature for
+  $N\ge10^{12}$, above the 0.5\% noise. A hotter core at the same $\Teff$ alters the buoyancy
+  profile, so the period spacing is a possible seismic signature in its own right.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig1_cooling_tracks.png}
+\caption{Luminosity and $\Teff$ versus cooling age. Dotted lines mark $\Lpbh$.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig2_signatures.png}
+\caption{Signatures: (a) inferred/true age, (b) $\dot P$ ratio across the ZZ Ceti strip,
+(c) crystallized fraction, (d) $\Teff$ floor versus $N$.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig3_null_tests.png}
+\caption{Null tests at fixed $\Teff$; grey bands are the assumed $1\sigma$ precision.}
+\end{figure}
+
+\subsection*{Implications for the project goal}
+The PBH appears as (1) a WD that stops dimming at $L=\Lpbh$, (2) cooling ages that are too young,
+(3) a slower ZZ Ceti period drift, and (4) delayed or missing crystallization, while static
+structure is unchanged. The luminosity floor is the strongest single-star test and already
+excludes $N\gtrsim2\times10^{11}$ for $\Mpbh=5\times10^{14}$\,g.
+
+%======================================================================
+\section{Gaps and next steps}
+\begin{enumerate}[nosep]
+\item Fix the crash at crystallization onset for $N=10^{10}$--$10^{12}$ (heat in one zone at the
+  phase boundary is the likely cause): spread the heat over a small mass (\code{x_ctrl(3)}$>0$) or
+  relax the solver near onset, then rerun with \code{run_observables.sh -n "1e10 1e11 1e12" -f}.
+\item Report ``run ended before onset'' instead of DETECTABLE when the crystallization onset is undefined.
+\item Restrict the null-test $\Teff$ range to models well before the end of a run.
+\item Move $\dPi$ from the null tests to the signatures, quoting its 0.5\% model noise.
+\item Add $N=3\times10^{11}$ to pin the floor bound in MESA between $10^{11}$ (pass) and $10^{12}$ (excluded).
+\item Finish the progenitor grid to cover other WD masses (WD J2147$-$4035 is $0.69\,\Msun$, not $0.61$).
+\item Replace assumed precisions and check \code{validation/targets.csv} against the literature before quoting bounds.
+\end{enumerate}
+
+\end{document}

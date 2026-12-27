@@ -1,0 +1,7 @@
+# Observed single white dwarfs used for the bounds. VERIFY these values against the papers before quoting.
+# test = floor : needs logL, or Teff (then L = 4 pi R^2 sigma Teff^4 with Nauenberg radius for M_wd)
+# test = pdot  : needs Pdot and Pdot_err; L taken from logL or Teff as above
+name,test,M_wd,Teff,logL,Pdot,Pdot_err,ref
+WD J2147-4035,floor,0.69,3050,,,,Elms+2022 (MNRAS 517 4557)
+disk WDLF cutoff,floor,0.60,,-4.5,,,generic faint end of the disk WD luminosity function
+G117-B15A,pdot,0.59,11630,,5.12e-15,0.82e-15,Kepler+2021 (as in plot_seismology.py)

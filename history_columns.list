@@ -245,8 +245,8 @@
       !log_Lnuc_sub_log_L
       !lnuc_photo
 
-      !extra_L ! integral of extra_heat in Lsun units
-      !log_extra_L ! log10 extra_L
+      extra_L ! integral of extra_heat in Lsun units
+      log_extra_L ! log10 extra_L
 
    !## neutrino losses
       !log_Lneu ! log10 power emitted in neutrinos, nuclear and thermal (in Lsun units)

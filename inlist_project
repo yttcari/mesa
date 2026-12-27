@@ -29,7 +29,8 @@ use_Type2_opacities = .true. ! C/O-enhanced radiative opacities
 ! ---------------- stopping conditions ----------------
 ! (relaxed for the PBH luminosity-floor search; originals in comments)
 log_L_lower_limit = -6d0 ! was -5d0 (faint end of observed WDLF)
-max_age = 1d11 ! was 1.38d10; hard cap, floor stop normally ends the run first
+max_age = 1.38d10 ! age of the Universe; the floor is reached by ~4d9 yr
+max_years_for_timestep = 1d8 ! longer steps make the element diffusion solver fail
 log_center_temp_lower_limit = 5d0 ! was 6d0 (safety stop)
 ! ---------------- energy equation ----------------
 energy_eqn_option = 'eps_grav'
@@ -46,7 +47,7 @@ x_ctrl(3) = 0d0 ! deposition mass [Msun]; <= 0 : innermost zone only
 x_logical_ctrl(1) = .true.
 x_ctrl(4) = 1d9 ! minimum age before the floor stop [yr]
 x_ctrl(5) = 1d-2 ! tolerance tol
-x_character_ctrl(1) = '/Users/caritsang/Desktop/FYP/PBH_WD/blackhawk_v2.3/results/Hazma'
+! x_character_ctrl(1) (BlackHawk spectra dir) is set in inlist_paths, from paths.env
 ! ---------------- atmosphere ----------------
 atm_option = 'table'
 atm_table = 'WD_tau_25' ! Rohrmann+11 DA tables, BC at tau = 25
@@ -65,7 +66,7 @@ thermohaline_coeff = 1000
 ! ---------------- resolution ----------------
 mesh_delta_coeff = 0.75
 ! ---------------- output ----------------
-history_interval = 5
+history_interval = 1 ! every step, for smooth Pdot in plot_seismology.py
 profile_interval = 50
 photo_interval = 50
 terminal_interval = 10

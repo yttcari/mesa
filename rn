@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+./set_paths.sh || exit 1   # paths.env -> inlist_paths
+
 rm -f restart_photo
 
 date "+DATE: %Y-%m-%d%nTIME: %H:%M:%S"
