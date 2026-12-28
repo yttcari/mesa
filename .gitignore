@@ -49,3 +49,4 @@ validation/out/
 # ---- backups
 *.bak
 *.bak_*
+pbh_spectra.list

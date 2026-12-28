@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # usage: ./set_paths.sh
-# Writes inlist_paths (read by MESA through inlist*) from paths.env.
+# From paths.env, writes
+#   inlist_paths      read by MESA through inlist*: spectra dir and the grid list
+#   pbh_spectra.list  every PBH mass under PBH_SPECTRA_DIR with primary and
+#                     secondary spectra, ascending ("mass folder" per line)
 # rn, re, run_population.sh and observables/run_observables.sh run it for you.
 set -e
 cd "$(dirname "$0")"
@@ -9,15 +12,18 @@ if [ ! -f paths.env ]; then
     exit 1
 fi
 . ./paths.env
-if [ -z "${PBH_SPECTRA_DIR:-}" ]; then
-    echo "PBH_SPECTRA_DIR is not set in paths.env" >&2
-    exit 1
-fi
-[ -d "$PBH_SPECTRA_DIR" ] || echo "warning: PBH_SPECTRA_DIR does not exist here: $PBH_SPECTRA_DIR" >&2
+
+grid=$(for d in "$PBH_SPECTRA_DIR"/M*/; do
+    d=${d%/}; f=${d##*/}
+    [ -f "$d/instantaneous_primary_spectra.txt" ] && [ -f "$d/instantaneous_secondary_spectra.txt" ] && echo "${f#M} $f"
+done | sort -g)
+{ printf '%s\n' "$grid" | grep -c .; printf '%s\n' "$grid"; } > pbh_spectra.list
+
 cat > inlist_paths <<END
 ! Written by set_paths.sh from paths.env. Edit paths.env, not this file.
 &controls
 x_character_ctrl(1) = '$PBH_SPECTRA_DIR' ! BlackHawk Hazma results, <dir>/M<mass>/
+x_character_ctrl(2) = '$PWD/pbh_spectra.list' ! PBH mass grid
 /
 END
-echo "inlist_paths: spectra = $PBH_SPECTRA_DIR"
+echo "inlist_paths: spectra = $PBH_SPECTRA_DIR ($(head -1 pbh_spectra.list) masses:$(tail -n +2 pbh_spectra.list | awk '{printf " %s", $1}'))"

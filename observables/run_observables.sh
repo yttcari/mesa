@@ -60,7 +60,7 @@ if [ "$analyze_only" = 0 ]; then
             -e "s|^max_years_for_timestep *=[^!]*|max_years_for_timestep = 1d7 |" \
             -e "s|^profile_interval *=.*|profile_interval = 100|" \
             inlist_project > "$d/inlist_project"
-        cp inlist inlist_paths inlist_pgstar profile_columns.list "$d"/
+        cp inlist inlist_paths inlist_pgstar profile_columns.list gyre.in "$d"/
         { cat history_columns.list; printf '\n      delta_Pg ! asymptotic l=1 g-mode period spacing [s]\n      log_Lneu\n'; } > "$d/history_columns.list"
         ln -sf "$here/star" "$d/star"
         [ "$(cat "$d/status" 2>/dev/null)" = running ] && rm -f "$d/status"

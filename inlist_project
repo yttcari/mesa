@@ -40,14 +40,27 @@ hard_limit_for_rel_error_in_energy_conservation = 1d-3
 use_gold2_tolerances = .true.
 ! ---------------- PBH energy source (src/run_star_extras.f90) ----------------
 use_other_energy = .true.
-x_ctrl(1) = 5d14 ! PBH mass [g] -> reads <dir>/M5e+14/
+x_ctrl(1) = 5d14 ! PBH mass [g] at formation (= at WD birth if x_ctrl(6) = 0)
 x_ctrl(2) = 1d13 ! number of PBHs N at the centre
 x_ctrl(3) = 0d0 ! deposition mass [Msun]; <= 0 : innermost zone only
 ! luminosity-floor stop: L_surf <= (1+tol)*L_pbh after a minimum age
 x_logical_ctrl(1) = .true.
 x_ctrl(4) = 1d9 ! minimum age before the floor stop [yr]
 x_ctrl(5) = 1d-2 ! tolerance tol
-! x_character_ctrl(1) (BlackHawk spectra dir) is set in inlist_paths, from paths.env
+! time-evolved PBH mass: dM/dt = -alpha(M)/M^2 + 4 pi lambda G^2 M^2 rho_c/c_s^3
+x_logical_ctrl(2) = .true. ! evolve the PBH mass (.false.: fixed at x_ctrl(1))
+x_ctrl(6) = 0d0 ! cosmic age at WD birth [yr] = progenitor birth + progenitor lifetime (star_age in the .mod header, 4.33d8 for co_wd_settled.mod); run_population.sh -b sets it
+x_ctrl(7) = 0d0 ! Bondi lambda; 0 = no accretion, 1 = Bondi
+x_ctrl(8) = 0d0 ! accretion efficiency: heat = eps * dM/dt_acc * c^2
+x_ctrl(9) = 1d-1 ! max fractional PBH mass change per step (heat is integrated along M(t), so energy is kept at any value)
+x_ctrl(10) = 1d11 ! PBH counted as evaporated below this mass [g]
+x_ctrl(11) = 1d-3 ! stop when N * M_PBH exceeds this [Msun]
+! x_character_ctrl(1), (2) (spectra dir, mass grid) are set in inlist_paths, from paths.env
+! seismology: GYRE l = 1, 2 g modes (gyre.in) -> LOGS/gyre_modes.data
+x_logical_ctrl(3) = .true.
+x_ctrl(12) = 1d4 ! Teff window [K]
+x_ctrl(13) = 1.3d4
+x_integer_ctrl(1) = 1 ! every n models inside the window
 ! ---------------- atmosphere ----------------
 atm_option = 'table'
 atm_table = 'WD_tau_25' ! Rohrmann+11 DA tables, BC at tau = 25

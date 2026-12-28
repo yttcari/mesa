@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# usage: ./run_population.sh [-m "1.5 2 3 4 5 6"] [-n "0 1e11 1e12 1e13"] [-j 4] [-t 2] [-p 60] [-f] [-s]
+# usage: ./run_population.sh [-m "1.5 2 3 4 5 6"] [-n "0 1e11 1e12 1e13"] [-b 3e9]
+#                            [-j 4] [-t 2] [-p 60] [-f] [-s]
 #
 # Runs a grid of white dwarf cooling tracks for the population synthesis:
 #   every progenitor mass (-m) x every PBH number N (-n).
 #
 #   -m  initial (progenitor) masses in Msun      default "1.5 2 3 4 5 6"
 #   -n  PBH numbers N (0 = no PBHs)              default "0 1e11 1e12 1e13"
+#   -b  cosmic age at progenitor birth [yr]; sets x_ctrl(6) = b + progenitor lifetime
+#       (star_age stored in the WD model), so x_ctrl(1) is the PBH mass at formation.
+#       Without -b, x_ctrl(6) stays as in inlist_project.
 #   -j  MESA runs at the same time                default 4
 #   -t  OpenMP threads per run                    default 2   (j*t <= cores)
 #   -p  seconds between progress reports          default 60
@@ -15,7 +19,7 @@
 # Step 1: a progenitor with no co_wd_M<M>.mod is evolved with wd_creation/make_wd.sh.
 # Step 2: each cooling run gets its own directory  runs/M<M>_N<N>/
 #         (own inlist, LOGS, photos, run.log; the star executable is linked).
-# Step 3: runs/summary.txt lists M_i, M_WD, N, status, final age and log L.
+# Step 3: runs/summary.txt lists the model, M_WD, N, status, final age and log L.
 #
 # While running, a progress table is printed every -p seconds.
 # Safe to rerun: finished runs are skipped unless -f is given.
@@ -67,10 +71,10 @@ if [ "$1" = "--wd" ]; then
 fi
 
 # ---------------------------------------------------------------- one run
-# Called by xargs as:  run_population.sh --one <M> <N> <threads> <force>
+# Called by xargs as:  run_population.sh --one <model tag> <N> <threads> <force>
 if [ "$1" = "--one" ]; then
-    M=$2; N=$3; threads=$4; force=$5
-    tag="M${M}_N${N}"
+    T=$2; N=$3; threads=$4; force=$5
+    tag="${T}_N${N}"
     d="$rundir/$tag"
     if [ "$force" != 1 ] && [ "$(cat "$d/status" 2>/dev/null)" = done ]; then
         echo "[skip]  $tag (already done)"
@@ -95,17 +99,19 @@ fi
 # ---------------------------------------------------------------- options
 masses="1.5 2 3 4 5 6"
 Ns="0 1e11 1e12 1e13"
+birth=""
 jobs=4; threads=2; every=60; force=0; setup_only=0
-while getopts "m:n:j:t:p:fs" opt; do
+while getopts "m:n:b:j:t:p:fs" opt; do
     case $opt in
         m) masses=$OPTARG ;;
         n) Ns=$OPTARG ;;
+        b) birth=$OPTARG ;;
         j) jobs=$OPTARG ;;
         t) threads=$OPTARG ;;
         p) every=$OPTARG ;;
         f) force=1 ;;
         s) setup_only=1 ;;
-        *) sed -n '2,23p' "$0"; exit 1 ;;
+        *) sed -n '2,27p' "$0"; exit 1 ;;
     esac
 done
 
@@ -164,7 +170,7 @@ progress_cool () {
     nd=0; nf=0; nr=0; nw=0; lines=""
     set -- $list
     while [ $# -ge 2 ]; do
-        tag="M${1}_N${2}"; d="$rundir/$tag"; shift 2
+        tag="${1}_N${2}"; d="$rundir/$tag"; shift 2
         case $(cat "$d/status" 2>/dev/null) in
             done)    nd=$((nd+1)) ;;
             failed)  nf=$((nf+1)) ;;
@@ -233,28 +239,36 @@ fi
 # ---------------------------------------------------------------- step 2: cooling runs
 echo "=== step 2: setting up $rundir"
 mkdir -p "$rundir"
+tags=""
+for M in $masses; do tags="$tags M$M"; done
 list=""
-for M in $masses; do
-    if [ ! -f "co_wd_M$M.mod" ]; then
-        echo "    no co_wd_M$M.mod, skipping M_i = $M"
+for T in $tags; do
+    if [ ! -f "co_wd_$T.mod" ]; then
+        echo "    no co_wd_$T.mod, skipping $T"
         continue
     fi
+    # cosmic age at WD birth = progenitor birth + progenitor lifetime (star_age of the model)
+    clock=()
+    if [ -n "$birth" ]; then
+        tform=$(awk -v b="$birth" '$1 == "star_age" {gsub(/D/, "e", $2); printf "%.6e", b + $2; exit}' "co_wd_$T.mod")
+        clock=(-e "s|^x_ctrl(6) *=[^!]*|x_ctrl(6) = $tform |")
+    fi
     for N in $Ns; do
-        d="$rundir/M${M}_N${N}"
+        d="$rundir/${T}_N${N}"
         mkdir -p "$d"
         # Fortran wants 1d13, not 1e13
         Nf=$(echo "$N" | tr 'eE' 'dd'); case $Nf in *d*) ;; *) Nf="${Nf}d0" ;; esac
-        sed -e "s|^load_model_filename *=.*|load_model_filename = '../../co_wd_M$M.mod'|" \
+        sed -e "s|^load_model_filename *=.*|load_model_filename = '../../co_wd_$T.mod'|" \
             -e "s|^save_model_filename *=.*|save_model_filename = 'wd_final.mod'|" \
             -e "s|^x_ctrl(2) *=[^!]*|x_ctrl(2) = $Nf |" \
             -e "s|^pgstar_flag *=.*|pgstar_flag = .false. ! no windows for batch runs|" \
-            inlist_project > "$d/inlist_project"
-        cp inlist inlist_paths inlist_pgstar history_columns.list profile_columns.list "$d"/
+            "${clock[@]}" inlist_project > "$d/inlist_project"
+        cp inlist inlist_paths inlist_pgstar history_columns.list profile_columns.list gyre.in "$d"/
         ln -sf "$here/star" "$d/star"
         # a run left 'running' by an interrupted earlier call counts as not started
         [ "$(cat "$d/status" 2>/dev/null)" = running ] && rm -f "$d/status"
-        list="$list $M $N"
-        echo "    $(basename "$d")  (N = $Nf)"
+        list="$list $T $N"
+        echo "    $(basename "$d")  (N = $Nf${tform:+, cosmic age at WD birth $tform yr})"
     done
 done
 
@@ -269,10 +283,10 @@ fi
 
 # ---------------------------------------------------------------- step 3: summary
 out="$rundir/summary.txt"
-printf '%-16s %6s %7s %8s %8s %12s %8s\n' run M_i M_WD N status age_end logL_end > "$out"
-for M in $masses; do
+printf '%-16s %6s %7s %8s %8s %12s %8s\n' run model M_WD N status age_end logL_end > "$out"
+for T in $tags; do
     for N in $Ns; do
-        d="$rundir/M${M}_N${N}"
+        d="$rundir/${T}_N${N}"
         [ -d "$d" ] || continue
         st=$(cat "$d/status" 2>/dev/null || echo "not_run")
         h="$d/LOGS/history.data"
@@ -285,7 +299,7 @@ for M in $masses; do
             vals="- - -"
         fi
         set -- $vals
-        printf '%-16s %6s %7s %8s %8s %12s %8s\n' "M${M}_N${N}" "$M" "$1" "$N" "$st" "$2" "$3" >> "$out"
+        printf '%-16s %6s %7s %8s %8s %12s %8s\n' "${T}_N${N}" "$T" "$1" "$N" "$st" "$2" "$3" >> "$out"
     done
 done
 echo "=== summary: $out   (total time $(fmt_time $(( $(date +%s) - t0 ))))"

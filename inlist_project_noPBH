@@ -48,6 +48,11 @@ x_logical_ctrl(1) = .true.
 x_ctrl(4) = 1d9 ! minimum age before the floor stop [yr]
 x_ctrl(5) = 1d-2 ! tolerance tol
 ! x_character_ctrl(1) (BlackHawk spectra dir) is set in inlist_paths, from paths.env
+! seismology: GYRE l = 1, 2 g modes (gyre.in) -> LOGS/gyre_modes.data
+x_logical_ctrl(3) = .true.
+x_ctrl(12) = 1d4 ! Teff window [K]
+x_ctrl(13) = 1.3d4
+x_integer_ctrl(1) = 1 ! every n models inside the window
 ! ---------------- atmosphere ----------------
 atm_option = 'table'
 atm_table = 'WD_tau_25' ! Rohrmann+11 DA tables, BC at tau = 25

@@ -1,0 +1,38 @@
+! GYRE inside MESA (run_star_extras: gyre_modes). Adiabatic l = 1, 2 g modes with
+! periods 80-1500 s, the ZZ Ceti range.
+
+&model
+/
+
+&mode
+  l = 1
+/
+
+&mode
+  l = 2
+/
+
+&osc
+/
+
+&rot
+/
+
+&num
+  diff_scheme = 'COLLOC_GL2'
+/
+
+&scan
+  grid_type = 'INVERSE'
+  freq_min = 6.6667d-4
+  freq_max = 1.25d-2
+  freq_min_units = 'HZ'
+  freq_max_units = 'HZ'
+  n_freq = 400
+/
+
+&grid
+  w_osc = 10
+  w_exp = 2
+  w_ctr = 10
+/
