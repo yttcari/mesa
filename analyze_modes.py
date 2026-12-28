@@ -19,6 +19,7 @@ def load(log_dir):
     for l, n in sorted({(int(a), int(b)) for a, b in zip(d["l"], d["n_pg"])}):
         m = d[(d["l"] == l) & (d["n_pg"] == n)]
         m = m[np.argsort(m["star_age"])]
+        m = m[np.unique(m["star_age"], return_index=True)[1]]
         if len(m) < 3:
             continue
         modes[l, -n] = dict(Teff=m["Teff"], age=m["star_age"], P=m["period"],
@@ -26,8 +27,18 @@ def load(log_dir):
     return modes
 
 
+def crossing(T, y, teff):
+    # y when Teff first passes teff in time order (PBH bursts can reheat the star)
+    i = np.flatnonzero((T[:-1] - teff) * (T[1:] - teff) <= 0)
+    if not len(i):
+        return np.nan
+    i = i[0]
+    w = (teff - T[i]) / (T[i + 1] - T[i]) if T[i + 1] != T[i] else 0.0
+    return y[i] + w * (y[i + 1] - y[i])
+
+
 def at_teff(mode, key, teff):
-    return np.interp(teff, mode["Teff"][::-1], mode[key][::-1], left=np.nan, right=np.nan)
+    return crossing(mode["Teff"], mode[key], teff)
 
 
 def closest(modes, P, teff):
@@ -39,13 +50,14 @@ def spacing(modes, teff):
     ks = sorted(k for l, k in modes if l == 1 and K_ASYMP[0] <= k <= K_ASYMP[1])
     P = [at_teff(modes[1, k], "P", teff) for k in ks]
     ok = np.isfinite(P)
+    if ok.sum() < 2:
+        return np.nan
     return np.polyfit(np.array(ks)[ok], np.array(P)[ok], 1)[0]
 
 
 def lpbh_over_l(log_dir, teff):
     h = mr.MesaData(f"{log_dir}/history.data")
-    T = 10**h.log_Teff
-    return np.interp(teff, T[::-1], (h.extra_L / 10**h.log_L)[::-1])
+    return crossing(10**h.log_Teff, h.extra_L / 10**h.log_L, teff)
 
 
 runs = sys.argv[1:] or ["LOGS_nopbh", "LOGS"]
@@ -71,7 +83,7 @@ fig, ax = plt.subplots(1, 3, figsize=(16, 4.8), constrained_layout=True)
 o = OBSERVED["G117-B15A"]
 for i, r in enumerate(runs):
     c = f"C{i}"
-    k = closest(data[r], o["P"], o["Teff"])
+    k = closest(data[ref], o["P"], o["Teff"])
     m = data[r][1, k]
     ax[0].plot(m["Teff"], m["Pdot"], c, label=f"{r} (l=1, k={k})")
     ks = sorted(k for l, k in data[r] if l == 1)
