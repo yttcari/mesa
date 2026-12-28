@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
 # usage: nohup ./pbh_evolution.sh [threads per run] [max_age yr] > pbh_evolution.log 2>&1 &
-#        defaults: 2 threads, 1.38d10 yr
-#
-# Time evolution of the PBH mass in a cooling 0.611 Msun WD. Seven runs in parallel in
-# sibling folders ../ev_<name>/, N = 1e12 PBHs of 5e14 g at the centre unless stated:
-#   N0                 no PBHs (reference)
-#   fixed              mass held at 5e14 g (old model)
-#   hawking            Hawking evaporation, WD born at cosmic time 0
-#   hawking_born10Gyr  same PBHs, WD born 1e10 yr after formation (lighter at birth)
-#   hawking_3e14       3e14 g: evaporates during the cooling (~2.4 Gyr)
-#   bondi              Hawking + Bondi accretion (lambda = 1), no accretion heat
-#   bondi_heat         Hawking + Bondi, accretion heat eps = 0.1
-# Floor stop and GYRE off, heat spread over the inner 0.01 Msun. Results in ../ev_results/:
-#   status.txt, summary.txt, evolution.png
 cd "$(dirname "$0")"
 here=$PWD
 threads=${1:-2}

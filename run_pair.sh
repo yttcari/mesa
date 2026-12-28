@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # usage: nohup ./run_pair.sh > run_pair.log 2>&1 &
-#
-# Job 1: the heated star            (inlist       -> LOGS/,       run.log)
-# Job 2: the N = 0 reference star   (inlist_nopbh -> LOGS_nopbh/, run_nopbh.log)
-#        starts as soon as job 1 ends, whatever ended it
-# Then:  python analyze_modes.py LOGS_nopbh LOGS  -> modes.txt, modes.png
 cd "$(dirname "$0")"
 . ./paths.env
 

@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # usage: ./set_paths.sh
-# From paths.env, writes
-#   inlist_paths      read by MESA through inlist*: spectra dir and the grid list
-#   pbh_spectra.list  every folder PBH_SPECTRA_DIR/<PBH_GRID_PREFIX><mass>/ with primary
-#                     and secondary spectra, ascending ("mass folder" per line)
-# rn, re, run_population.sh and observables/run_observables.sh run it for you.
 set -e
 cd "$(dirname "$0")"
 if [ ! -f paths.env ]; then

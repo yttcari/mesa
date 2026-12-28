@@ -1,30 +1,5 @@
 #!/usr/bin/env bash
-# usage: ./run_population.sh [-m "1.5 2 3 4 5 6"] [-n "0 1e11 1e12 1e13"] [-b 3e9]
-#                            [-j 4] [-t 2] [-p 60] [-f] [-s]
-#
-# Runs a grid of white dwarf cooling tracks for the population synthesis:
-#   every progenitor mass (-m) x every PBH number N (-n).
-#
-#   -m  initial (progenitor) masses in Msun      default "1.5 2 3 4 5 6"
-#   -n  PBH numbers N (0 = no PBHs)              default "0 1e11 1e12 1e13"
-#   -b  cosmic age at progenitor birth [yr]; sets x_ctrl(6) = b + progenitor lifetime
-#       (star_age stored in the WD model), so x_ctrl(1) is the PBH mass at formation.
-#       Without -b, x_ctrl(6) stays as in inlist_project.
-#   -j  MESA runs at the same time                default 4
-#   -t  OpenMP threads per run                    default 2   (j*t <= cores)
-#   -p  seconds between progress reports          default 60
-#   -f  redo runs that already finished
-#   -s  set up directories only, do not run
-#
-# Step 1: a progenitor with no co_wd_M<M>.mod is evolved with wd_creation/make_wd.sh.
-# Step 2: each cooling run gets its own directory  runs/M<M>_N<N>/
-#         (own inlist, LOGS, photos, run.log; the star executable is linked).
-# Step 3: runs/summary.txt lists the model, M_WD, N, status, final age and log L.
-#
-# While running, a progress table is printed every -p seconds.
-# Safe to rerun: finished runs are skipped unless -f is given.
-# Keep the Mac awake for long grids:  caffeinate -i ./run_population.sh
-# Only one copy can run at a time; a second copy refuses to start.
+# usage: ./run_population.sh [-m "1.5 2 3 4 5 6"] [-n "0 1e11 1e12 1e13"] [-b 3e9] [-j 4] [-t 2] [-p 60] [-f] [-s]
 
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -33,7 +8,6 @@ cd "$here"
 if [ -f paths.env ]; then . ./paths.env; fi
 rundir="$here/runs"
 
-# ---------------------------------------------------------------- helpers
 fmt_time () {   # seconds -> 1h02m / 5m10s
     s=$1
     if [ "$s" -ge 3600 ]; then printf '%dh%02dm' $((s/3600)) $((s%3600/60))
@@ -55,7 +29,6 @@ last_row () {   # LOGS/history.data -> one line with the newest model
         }'
 }
 
-# ---------------------------------------------------------------- one progenitor
 # Called by xargs as:  run_population.sh --wd <M>     (threads from OMP_NUM_THREADS)
 if [ "$1" = "--wd" ]; then
     M=$2; start=$(date +%s)
@@ -70,7 +43,6 @@ if [ "$1" = "--wd" ]; then
     exit 0
 fi
 
-# ---------------------------------------------------------------- one run
 # Called by xargs as:  run_population.sh --one <model tag> <N> <threads> <force>
 if [ "$1" = "--one" ]; then
     T=$2; N=$3; threads=$4; force=$5
@@ -96,7 +68,6 @@ if [ "$1" = "--one" ]; then
     exit 0
 fi
 
-# ---------------------------------------------------------------- options
 masses="1.5 2 3 4 5 6"
 Ns="0 1e11 1e12 1e13"
 birth=""
@@ -111,11 +82,10 @@ while getopts "m:n:b:j:t:p:fs" opt; do
         p) every=$OPTARG ;;
         f) force=1 ;;
         s) setup_only=1 ;;
-        *) sed -n '2,27p' "$0"; exit 1 ;;
+        *) sed -n 2p "$0"; exit 1 ;;
     esac
 done
 
-# ---------------------------------------------------------------- one copy only
 # A lock directory stops a second run_population.sh from starting while one is
 # running (two copies would write into the same wd_creation/M*/ and runs/ folders).
 # A lock left by a killed copy is removed automatically.
@@ -201,7 +171,6 @@ with_progress () {   # report_function command...
     wait $pid || true
 }
 
-# ---------------------------------------------------------------- checks
 ./set_paths.sh   # paths.env -> inlist_paths
 [ -n "$MESA_DIR" ] || { echo "MESA_DIR is not set"; exit 1; }
 [ -x star ] || ./mk
@@ -217,7 +186,6 @@ echo "masses: $masses"
 echo "N:      $Ns"
 echo "jobs:   $jobs x $threads threads   (cores: $(sysctl -n hw.ncpu 2>/dev/null || nproc)),  report every ${every}s"
 
-# ---------------------------------------------------------------- step 1: progenitors
 todo=""
 for M in $masses; do
     [ -f "co_wd_M$M.mod" ] || todo="$todo $M"
@@ -236,7 +204,6 @@ if [ -n "$todo" ]; then
     fi
 fi
 
-# ---------------------------------------------------------------- step 2: cooling runs
 echo "=== step 2: setting up $rundir"
 mkdir -p "$rundir"
 tags=""
@@ -281,7 +248,6 @@ if [ "$setup_only" = 0 ] && [ -n "$list" ]; then
     progress_cool
 fi
 
-# ---------------------------------------------------------------- step 3: summary
 out="$rundir/summary.txt"
 printf '%-16s %6s %7s %8s %8s %12s %8s\n' run model M_WD N status age_end logL_end > "$out"
 for T in $tags; do

@@ -1,13 +1,4 @@
-"""Compare the MESA cooling track(s) with MWDD white dwarfs of the same mass.
-
-$  python plot_vs_data.py [LOGS_dir[:label] ...]   (default: LOGS, LOGS_nopbh if present)
-   e.g. python plot_vs_data.py LOGS_nopbh:"N=0" LOGS:"N=1e13" LOGS_N7e11:"N=7e11"
-
-The MESA model starts from a pre-cooled settled WD (co_wd_settled.mod), so its
-star_age has an arbitrary zero point. We shift it so the first MESA model sits on
-the Montreal (Bedard+2020) track of the same mass at the same Teff.
-Only catalog stars with |M - M_MESA| < DM are plotted.
-"""
+"""$ python plot_vs_data.py [LOGS_dir[:label] ...]"""
 import os
 import sys
 

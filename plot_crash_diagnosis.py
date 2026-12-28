@@ -1,6 +1,4 @@
-"""Why low-N PBH runs crash: central coupling Gamma and central T vs age for every run.
-$  python plot_crash_diagnosis.py      ->  crash_diagnosis.png
-"""
+"""$ python plot_crash_diagnosis.py"""
 import os
 import numpy as np
 import matplotlib

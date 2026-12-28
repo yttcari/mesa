@@ -13,16 +13,6 @@
 !   You should have received a copy of the GNU Lesser General Public License
 !   along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-! Heats a cooling white dwarf with PBHs. Settings live in inlist_project.
-!  - Hawking power from BlackHawk spectra on a PBH mass grid. Only the secondary
-!    spectrum is deposited; the mass-loss rate uses every primary channel.
-!  - The PBHs are populations p = (mass node i, location node j) with number N_p, mass M_p(t)
-!    and enclosed-mass fraction q_j. Mass nodes are quadrature points of the formation mass
-!    function, dense where PBHs evaporate during the run; location nodes are equal-number
-!    quantiles of the spatial distribution.
-!  - dM/dt = -alpha(M)/M^2 + 4 pi lambda G^2 M^2 rho/c_s^3 at the population's zone. The heat
-!    is the energy released along M(t) over each step, divided by dt.
-!  - Optional GYRE g-mode periods in a Teff window, written to LOGS/gyre_modes.data.
 
 module run_star_extras
 
@@ -43,6 +33,7 @@ module run_star_extras
    type pbh_spectrum
       real(dp) :: M                               ! g
       real(dp) :: alpha                           ! M^2 |dM/dt|_Hawking [g^3/s]
+      real(dp) :: n_BH                            ! BH density BlackHawk used [cm^-3], divided out
       real(dp) :: L_phot, L_pos0, Ne_rate         ! GeV/s, GeV/s, 1/s
       real(dp), allocatable :: E(:), dNe_half(:)  ! half of the secondary e- spectrum goes to e+
    end type pbh_spectrum
@@ -258,9 +249,6 @@ contains
       tab = transpose(buf(:, 1:n))
    end subroutine read_two_columns
 
-
-   ! ------------------------------------------------------------------ PBH populations
-
    ! Hawking lifetime of a PBH formed with mass M [s]: int_0^M m^2/alpha(m) dm
    real(dp) function tau_evap(M)
       real(dp), intent(in) :: M
@@ -293,10 +281,7 @@ contains
    end function M_evap
 
 
-   ! formation mass function psi(M) (Carr's convention, proportional to dN/dlnM),
-   ! x_integer_ctrl(2) = 1 log-normal (M_c = x_ctrl(1), sigma = x_ctrl(14));
-   ! 2 power law M^(gamma-1) (gamma = x_ctrl(15)); 3 critical collapse M^2.85 exp(-(M/M_f)^2.85)
-   ! (M_f = x_ctrl(1)); 4 table x_character_ctrl(3) (M [g], psi)
+   ! formation mass function psi(M), proportional to dN/dlnM
    real(dp) function psi(s, lnM, tab)
       type(star_info), pointer :: s
       real(dp), intent(in) :: lnM, tab(:,:)
@@ -316,10 +301,7 @@ contains
    end function psi
 
 
-   ! quadrature nodes M0(i), weights w(i) (sum 1) of the formation mass function in ln M:
-   ! x_integer_ctrl(3) per decade, x_integer_ctrl(4) per decade for formation masses that
-   ! evaporate between WD birth and max_age; Simpson's rule in each cell.
-   ! x_integer_ctrl(2) = 0: one mass x_ctrl(1)
+   ! quadrature nodes and weights in ln M, dense where PBHs evaporate during the run
    subroutine mass_nodes(s, w)
       type(star_info), pointer :: s
       real(dp), allocatable, intent(out) :: w(:)
@@ -381,10 +363,7 @@ contains
    end subroutine mass_nodes
 
 
-   ! x_integer_ctrl(6) equal-number quantiles (enclosed-mass fraction) of the spatial
-   ! distribution x_integer_ctrl(5): 0 centre (one node); 1 per gram, q < x_ctrl(18);
-   ! 2 per volume, r < x_ctrl(19) R; 3 per volume ~ exp(-r^2/r_c^2), r_c = x_ctrl(19) R;
-   ! 4 table x_character_ctrl(4) (q, dN/dq)
+   ! equal-number quantiles in q = m/M of the spatial distribution
    subroutine location_nodes(s)
       type(star_info), pointer :: s
       real(dp), allocatable :: F(:), tab(:,:)
@@ -601,8 +580,7 @@ contains
    end function elec_int_GeV
 
 
-   ! x_character_ctrl(2) lists the grid: a count, then "mass folder" per line, ascending
-   ! in mass, with folders under x_character_ctrl(1) (written by set_paths.sh)
+   ! BlackHawk spectra are per cm^3 of its BH density; dividing by it gives one PBH
    subroutine load_pbh_spectra(s, ierr)
       type(star_info), pointer :: s
       integer, intent(out) :: ierr
@@ -619,11 +597,13 @@ contains
       allocate(spec(n))
       do i = 1, n
          read(unit,*) spec(i)% M, folder
+         spec(i)% n_BH = bh_density(trim(dir)//'/'//trim(folder)//'/BH_spectrum.txt', spec(i)% M)
 
          ! every primary channel carries mass away
          call read_blackhawk_table(trim(dir)//'/'//trim(folder)//'/instantaneous_primary_spectra.txt', &
             names, tab, ncol, ierr)
          if (ierr /= 0) return
+         tab(:,2:) = tab(:,2:)/spec(i)% n_BH
          P_GeV = 0d0
          do j = 2, ncol
             P_GeV = P_GeV + trapz(tab(:,j)*tab(:,1), tab(:,1))
@@ -634,6 +614,7 @@ contains
          call read_blackhawk_table(trim(dir)//'/'//trim(folder)//'/instantaneous_secondary_spectra.txt', &
             names, tab, ncol, ierr)
          if (ierr /= 0) return
+         tab(:,2:) = tab(:,2:)/spec(i)% n_BH
          spec(i)% E = tab(:,1)
          spec(i)% L_phot = trapz(tab(:,find_col(names, ncol, 'photon'))*spec(i)% E, spec(i)% E)
          spec(i)% dNe_half = 0.5d0*tab(:,find_col(names, ncol, 'electron'))
@@ -644,15 +625,38 @@ contains
 
       write(*,'(a)') ' ------------------------------ PBH spectra grid ------------------------------'
       write(*,'(a,a)') ' spectra dir: ', trim(dir)
-      write(*,'(a)') '      M [g]      T_H [K]  alpha [g^3/s]   f_Page   tau [yr]  L1(0,0) [erg/s]   L1/P'
+      write(*,'(a)') '      M [g]      T_H [K]  alpha [g^3/s]   f_Page   tau [yr]  L1(0,0) [erg/s]   L1/P  n_BH [cm^-3]'
       do i = 1, n
          T_H = (planck_h/(2d0*pi))*clight**3/(8d0*pi*standard_cgrav*spec(i)% M*kerg)
-         write(*,'(1p,4e11.3,e11.3,e17.4,0p,f7.3)') spec(i)% M, T_H, spec(i)% alpha, spec(i)% alpha/5.34d25, &
+         write(*,'(1p,4e11.3,e11.3,e17.4,0p,f7.3,1p,e14.4)') spec(i)% M, T_H, spec(i)% alpha, spec(i)% alpha/5.34d25, &
             spec(i)% M**3/(3d0*spec(i)% alpha)/secyer, L1_GeV(spec(i), 0d0, 0d0)*GEV_TO_ERG, &
-            L1_GeV(spec(i), 0d0, 0d0)*GEV_TO_ERG*spec(i)% M**2/(spec(i)% alpha*clight*clight)
+            L1_GeV(spec(i), 0d0, 0d0)*GEV_TO_ERG*spec(i)% M**2/(spec(i)% alpha*clight*clight), spec(i)% n_BH
       end do
       write(*,'(a)') ' ------------------------------------------------------------------------------'
    end subroutine load_pbh_spectra
+
+
+   ! BH number density [cm^-3] in a BlackHawk BH_spectrum.txt: the row whose mass is closest to M
+   real(dp) function bh_density(fname, M) result(n)
+      character(len=*), intent(in) :: fname
+      real(dp), intent(in) :: M
+      character(len=1024) :: line
+      real(dp) :: a, b, best
+      integer :: unit, ios
+      best = huge(1d0)
+      open(newunit=unit, file=trim(fname), status='old', action='read')
+      do
+         read(unit,'(a)',iostat=ios) line
+         if (ios /= 0) exit
+         read(line,*,iostat=ios) a, b
+         if (ios /= 0 .or. a <= 0d0) cycle
+         if (abs(log(a/M)) < best) then
+            best = abs(log(a/M))
+            n = b
+         end if
+      end do
+      close(unit)
+   end function bh_density
 
 
    ! BlackHawk files: a title line, a line of column names, then numbers
@@ -739,9 +743,6 @@ contains
       end do
    end function trapz
 
-
-   ! ------------------------------------------------------------------ GYRE
-
    subroutine gyre_startup(s, restart)
       type(star_info), pointer :: s
       logical, intent(in) :: restart
@@ -800,9 +801,6 @@ contains
       close(unit)
       retcode = 0
    end subroutine write_mode
-
-
-   ! ------------------------------------------------------------------ MESA hooks
 
    subroutine extras_controls(id, ierr)
       integer, intent(in) :: id
@@ -900,8 +898,6 @@ contains
    end function extras_check_model
 
 
-   ! take the masses reached over the step (from pbh_other_energy), cap the next step at a
-   ! relative change x_ctrl(9) of the total PBH heat, write the populations; then GYRE
    integer function extras_finish_step(id)
       integer, intent(in) :: id
       integer :: ierr, n_alive

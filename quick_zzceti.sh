@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # usage: nohup ./quick_zzceti.sh [threads per run] > quick_zzceti.log 2>&1 &
-#
-# ZZ Ceti seismology of PBHs that evaporate around the pulsating phase. Builds, runs a
-# 5-minute smoke test, then six 1-Gyr runs in parallel in sibling folders ../zz_<name>/:
-#   N0             N = 0                        reference
-#   5e14           N = 1e13, M = 5e14 g         slow heating
-#   1.5e14         N = 1e11, M = 1.5e14 g       evaporates before the ZZ Ceti window
-#   1.7e14         N = 1e11, M = 1.7e14 g       evaporates inside it
-#   2e14           N = 1e11, M = 2e14 g         evaporates after it
-#   1.7e14_N1e12   N = 1e12, M = 1.7e14 g       stronger signal
-# Then analyze_modes.py on all of them. Results in ../zz_results/:
-#   modes.txt, modes.png, pbh_summary.txt, status.txt
 cd "$(dirname "$0")"
 here=$PWD
 threads=${1:-2}

@@ -1,16 +1,4 @@
-"""
-Single-white-dwarf limits on the number of central PBHs, N_max(M_pbh).
-
-Test 1 (luminosity floor): PBHs heat the WD at a fixed rate L_pbh = N * L_one(M_pbh),
-  so a WD can never be fainter than L_pbh. An observed WD with luminosity L_obs gives
-  N_max = L_obs / L_one.
-Test 2 (ZZ Ceti Pdot, approximate): heating lowers the cooling rate, so roughly
-  Pdot_PBH / Pdot_std ~ 1 - L_pbh / L. Requiring this to stay within k sigma of
-  the measured Pdot gives L_pbh < k * (sigma/Pdot) * L.
-
-L_one is computed the same way as pbh_L_one() in src/run_star_extras.f90, using the
-centre (rho, T, eta, ye) of a no-PBH MESA cooling track at the target's luminosity.
-"""
+"""$ python validation/single_wd_bounds.py"""
 import argparse, csv, glob, os, re
 import numpy as np
 trapz = getattr(np, "trapezoid", None) or np.trapz
@@ -105,8 +93,6 @@ def main():
         raise SystemExit(f"no M*/instantaneous_secondary_spectra.txt under {a.spectra}")
     spec = {mass_label(d): load_spectrum(os.path.join(d, "instantaneous_secondary_spectra.txt")) for d in dirs}
     h = read_history(a.history)
-
-    # ---- sanity check: reproduce MESA's extra_L for the PBH run ----
     print("=" * 72)
     print("Check: python L_one vs MESA extra_L (should agree to ~1%)")
     if os.path.isfile(a.pbh_history) and a.pbh_mass in spec:
@@ -124,8 +110,6 @@ def main():
                 print("  WARNING: mismatch; python and Fortran L_one disagree - check before trusting results")
     else:
         print("  skipped (PBH history or that PBH mass not available)")
-
-    # ---- targets ----
     rows = list(csv.DictReader(l for l in open(a.targets) if not l.startswith("#")))
     results = []
     print("=" * 72)

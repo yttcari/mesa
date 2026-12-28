@@ -1,30 +1,47 @@
 #!/usr/bin/env bash
-# usage: ./blackhawk_grid.sh [M1 M2 ...]      (PBH masses in g; default 10 per decade, 5e13-3e15)
-#
-# Instantaneous BlackHawk spectra (Hazma, 500 energies 1e-6-5 GeV) for the PBH mass grid,
-# written to $PBH_SPECTRA_DIR/<PBH_GRID_PREFIX><mass>/ (under $BLACKHAWK_DIR/results), with
-# $BLACKHAWK_DIR/parameters.txt as the template.
-# Masses that already have both spectra are skipped. Hazma needs the spectrum to fall off
-# below 5 GeV, so masses below ~5e13 g (k T_H > 200 MeV) are not reliable.
-set -e
+# usage: ./blackhawk_grid.sh [-o folder] [-p prefix] [-j jobs] [-f] [M1 M2 ...]
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/paths.env"
+sub=PBH_grid; prefix=M; jobs=4; force=0
+while getopts o:p:j:f opt; do
+    case $opt in o) sub=$OPTARG ;; p) prefix=$OPTARG ;; j) jobs=$OPTARG ;; f) force=1 ;; esac
+done
+shift $((OPTIND-1))
+masses=${*:-$(awk 'BEGIN { for (x = 13.7; x < 16.05; x += 0.1) printf "%.2g ", 10^x }')}
+out="$BLACKHAWK_DIR/results/$sub"
+mkdir -p "$out"
 cd "$BLACKHAWK_DIR"
 
-masses=${*:-$(awk 'BEGIN { for (x = 13.7; x < 15.55; x += 0.1) printf "%.2g ", 10^x }')}
-sub=${PBH_SPECTRA_DIR#"$BLACKHAWK_DIR"/results/}   # destination_folder is relative to results/
-for M in $masses; do
-    f=${PBH_GRID_PREFIX:-M}$(printf '%g' "$M")
-    d="$PBH_SPECTRA_DIR/$f"
-    [ -f "$d/instantaneous_primary_spectra.txt" ] && [ -f "$d/instantaneous_secondary_spectra.txt" ] && continue
-    sed -e "s|^destination_folder *=[^#]*|destination_folder = $sub/$f |" \
-        -e "s|^Mmin *=[^#]*|Mmin = $M |" -e "s|^Mmax *=[^#]*|Mmax = $M |" \
-        -e "s|^BH_number *=[^#]*|BH_number = 1 |" -e "s|^spectrum_choice *=[^#]*|spectrum_choice = 0 |" \
+run () {   # mass folder
+    sed -e "s|^destination_folder *=[^#]*|destination_folder = $sub/$2 |" \
+        -e "s|^metric *=[^#]*|metric = 0 |" \
+        -e "s|^BH_number *=[^#]*|BH_number = 1 |" -e "s|^Mmin *=[^#]*|Mmin = $1 |" -e "s|^Mmax *=[^#]*|Mmax = $1 |" \
+        -e "s|^param_number *=[^#]*|param_number = 1 |" -e "s|^amin *=[^#]*|amin = 0 |" -e "s|^amax *=[^#]*|amax = 0 |" \
+        -e "s|^spectrum_choice *=[^#]*|spectrum_choice = 0 |" -e "s|^spectrum_choice_param *=[^#]*|spectrum_choice_param = 0 |" \
         -e "s|^E_number *=[^#]*|E_number = 500 |" -e "s|^Emin *=[^#]*|Emin = 1e-6 |" -e "s|^Emax *=[^#]*|Emax = 5 |" \
-        -e "s|^primary_only *=[^#]*|primary_only = 0 |" -e "s|^hadronization_choice *=[^#]*|hadronization_choice = 3 |" \
-        parameters.txt > "parameters_$f.txt"
-    echo "BlackHawk: $f"
-    echo y | ./BlackHawk_inst.x "parameters_$f.txt" > "$d.log" 2>&1 || :   # it exits with 1 on success
-    rm "parameters_$f.txt"
+        -e "s|^add_DM *=[^#]*|add_DM = 0 |" -e "s|^primary_only *=[^#]*|primary_only = 0 |" \
+        -e "s|^hadronization_choice *=[^#]*|hadronization_choice = 3 |" \
+        parameters.txt > "parameters_grid_$2.txt"
+    echo y | ./BlackHawk_inst.x "parameters_grid_$2.txt" > "$out/$2.log" 2>&1   # exits with 1 on success
+    rm "parameters_grid_$2.txt"
+    n=$(awk 'NR > 3 && NF == 2 { print $2 }' "$out/$2/BH_spectrum.txt" 2>/dev/null)
+    if [ -s "$out/$2/instantaneous_secondary_spectra.txt" ]; then echo "  $2  n_BH = $n"; else echo "  $2  FAILED, see $out/$2.log"; fi
+}
+
+echo "BlackHawk grid in $out, $jobs at a time  $(date '+%F %T')"
+k=0
+for M in $masses; do
+    f=$prefix$(printf '%g' "$M")
+    [ $force = 0 ] && [ -s "$out/$f/instantaneous_secondary_spectra.txt" ] && continue
+    run "$M" "$f" &
+    k=$((k+1)); [ $((k % jobs)) = 0 ] && wait
 done
-"$here/set_paths.sh"
+wait
+
+cd "$here"
+cp paths.env paths.env.bak
+sed -i.tmp -e "s|^export PBH_SPECTRA_DIR=.*|export PBH_SPECTRA_DIR=$out|" \
+           -e "s|^export PBH_GRID_PREFIX=.*|export PBH_GRID_PREFIX=$prefix|" paths.env && rm -f paths.env.tmp
+grep -q '^export PBH_GRID_PREFIX=' paths.env || echo "export PBH_GRID_PREFIX=$prefix" >> paths.env
+./set_paths.sh
+echo "done  $(date '+%F %T')"

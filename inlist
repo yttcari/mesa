@@ -1,9 +1,3 @@
-! This is the first inlist file that MESA reads when it starts.
-
-! This file tells MESA to go look elsewhere for its configuration
-! info. This makes changing between different inlists easier, by
-! allowing you to easily change the name of the file that gets read.
-
 &star_job
 
    read_extra_star_job_inlist(1) = .true.

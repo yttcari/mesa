@@ -1,14 +1,4 @@
-"""
-Which observables of a single white dwarf change when PBHs heat its centre, and which do not?
-
-Compares every runs/obs_N<N> track with the N=0 track (same 0.61 Msun WD):
-  SIGNATURES (time-domain / age-sensitive): luminosity floor, Teff at 13.8 Gyr,
-      cooling age vs true age, ZZ Ceti Pdot, crystallization onset age.
-  NULL TESTS (snapshot at fixed Teff): log g, radius, L (HR-diagram position),
-      g-mode period spacing, crystallized fraction.
-Each difference is divided by a typical observational precision (PREC below, edit
-it to match the data you compare to). |difference| / precision > 1 => detectable.
-"""
+"""$ python observables/analyze_observables.py"""
 import argparse, os
 import numpy as np
 import matplotlib
@@ -115,8 +105,6 @@ def main():
     col = {ref["_N"]: "k", **{h["_N"]: cmap(0.1 + 0.75 * k / max(1, len(pbh) - 1)) for k, h in enumerate(pbh)}}
     has_cryst = "crystal_mass_frac" in ref
     has_pg = "delta_Pg" in ref and np.any(ref["delta_Pg"] > 0)
-
-    # ------------------------------------------------ Figure 1: cooling tracks
     fig, ax = plt.subplots(1, 2, figsize=(12, 4.8), constrained_layout=True)
     for h in runs:
         c = col[h["_N"]]
@@ -133,8 +121,6 @@ def main():
     M = ref["star_mass"][0]; Mp = max([h["_Mpbh"] for h in runs] + [0])
     fig.suptitle(f"{M:.2f} Msun WD, M_PBH = {Mp:.0e} g: cooling tracks")
     fig.savefig(os.path.join(a.out, "fig1_cooling_tracks.png"), dpi=150)
-
-    # ------------------------------------------------ signatures
     rows = []   # (observable, N, value, precision, ratio, kind)
     zz_logT = np.log10(np.arange(10500, 13001, 100))
     fig, ax = plt.subplots(2, 2, figsize=(12, 9), constrained_layout=True)
@@ -199,8 +185,6 @@ def main():
             x.legend(fontsize=7)
     fig.suptitle("SIGNATURES: observables that depend on time / age")
     fig.savefig(os.path.join(a.out, "fig2_signatures.png"), dpi=150)
-
-    # ------------------------------------------------ null tests at fixed Teff
     tests = [("log_g", "log_g", "dex", r"$\Delta\log g$"),
              ("R", "R", "frac", r"$\Delta R/R$"),
              ("log_L", "log_L", "dex", r"$\Delta\log L$ (HR position)")]
@@ -230,8 +214,6 @@ def main():
     ax[0].legend(fontsize=7)
     fig.suptitle("NULL TESTS: snapshot observables at the same Teff (grey = observational error)")
     fig.savefig(os.path.join(a.out, "fig3_null_tests.png"), dpi=150)
-
-    # ------------------------------------------------ summary table
     out = os.path.join(a.out, "observables_summary.txt")
     with open(out, "w") as f:
         f.write(f"# {M:.3f} Msun WD, M_PBH = {Mp:.1e} g.  Reference: no-PBH track.\n")

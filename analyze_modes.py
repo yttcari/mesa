@@ -1,18 +1,4 @@
-"""
-$ python analyze_modes.py [LOGS_ref LOGS_dir ...]      (default: LOGS_nopbh LOGS)
-
-g-mode period drift from LOGS/gyre_modes.data (written when x_logical_ctrl(3) = .true.).
-The first directory is the reference (N = 0); the others are compared with it mode by
-mode (same l and radial order n_pg) at the same Teff.
-
-  Pdot_k = dP_k/dt along each run, at the Teff of each ZZ Ceti with a measured Pdot,
-           for the l = 1 mode closest to the observed period
-  ratio  = Pdot_k / Pdot_k,ref, against the energy-budget estimate 1 - L_PBH/L
-  DPi_1  = slope of P_k against k for l = 1, k = 10-25 (asymptotic period spacing; a fixed
-           range, so modes leaving the gyre.in window do not move it)
-
-Writes modes.png and prints the table.
-"""
+"""$ python analyze_modes.py [LOGS_ref LOGS_dir ...]"""
 import sys
 
 import matplotlib.pyplot as plt

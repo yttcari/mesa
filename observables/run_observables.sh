@@ -1,30 +1,16 @@
 #!/usr/bin/env bash
 # usage: ./observables/run_observables.sh [-n "0 1e10 1e11 1e12 1e13"] [-j 5] [-t 1] [-f] [-a]
-#
-# Single white dwarf, PBHs vs no PBHs: which observables change and which do not.
-#   1. runs one cooling track per PBH number N, all from co_wd_settled.mod and the
-#      PBH mass in inlist_project (x_ctrl(1)), into runs/obs_N<N>/
-#      (no luminosity-floor stop: every track is followed to 13.8 Gyr or log L = -6)
-#   2. runs observables/analyze_observables.py -> observables/out/
-#
-#   -n  PBH numbers (0 = no PBHs)        default "0 1e10 1e11 1e12 1e13"
-#   -j  MESA runs at the same time        default 5
-#   -t  OpenMP threads per run            default 1
-#   -f  redo runs that already finished
-#   -a  analysis only (skip MESA)
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 cd "$here"
-# machine-specific paths (spectra dir, optionally MESA_DIR)
 if [ -f paths.env ]; then . ./paths.env; fi
 
 Ns="0 1e10 1e11 1e12 1e13"; jobs=5; threads=1; force=0; analyze_only=0
 while getopts "n:j:t:fa" o; do
     case $o in n) Ns=$OPTARG;; j) jobs=$OPTARG;; t) threads=$OPTARG;; f) force=1;; a) analyze_only=1;;
-               *) sed -n '2,15p' "$0"; exit 1;; esac
+               *) sed -n 2p "$0"; exit 1;; esac
 done
 
-# ---------------------------------------------------------------- one run (called by xargs)
 run_one () {
     N=$1; d="$here/runs/obs_N$N"
     if [ "$force" != 1 ] && [ "$(cat "$d/status" 2>/dev/null)" = done ]; then echo "[skip]  obs_N$N (done)"; return; fi

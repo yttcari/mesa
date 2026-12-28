@@ -1,15 +1,4 @@
-"""
-$ python plot_pbh_populations.py LOGS [LOGS_other ...]
-
-PBH populations (LOGS/pbh_populations.data, written every x_integer_ctrl(7) models):
-  1. dN/dlnM of the PBHs alive at several ages
-  2. heat by formation mass at the same ages
-  3. heat by location q = m/M at the same ages
-  4. total PBH heat (MESA extra_L) against age for every LOGS given; with two runs that
-     differ only in the node counts, the bottom panel is their relative difference
-     (the quadrature is converged when it stays below ~1%)
-Writes pbh_populations.png.
-"""
+"""$ python plot_pbh_populations.py LOGS [LOGS_other ...]"""
 import sys
 
 import matplotlib.pyplot as plt

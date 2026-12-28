@@ -1,5 +1,4 @@
 &star_job
-! ---- start from the ready-made white dwarf: no main sequence ----
 load_saved_model = .true.
 load_model_filename = 'co_wd_settled.mod'
 save_model_when_terminate = .true.
@@ -26,19 +25,16 @@ use_Type2_opacities = .true. ! C/O-enhanced radiative opacities
 ! is on by default
 /
 &controls
-! ---------------- stopping conditions ----------------
 ! (relaxed for the PBH luminosity-floor search; originals in comments)
 log_L_lower_limit = -6d0 ! was -5d0 (faint end of observed WDLF)
 max_age = 1.38d10 ! age of the Universe; the floor is reached by ~4d9 yr
 max_years_for_timestep = 1d8 ! longer steps make the element diffusion solver fail
 log_center_temp_lower_limit = 5d0 ! was 6d0 (safety stop)
-! ---------------- energy equation ----------------
 energy_eqn_option = 'eps_grav'
 use_time_centered_eps_grav = .true.
 limit_for_rel_error_in_energy_conservation = 1d-4
 hard_limit_for_rel_error_in_energy_conservation = 1d-3
 use_gold2_tolerances = .true.
-! ---------------- PBH energy source (src/run_star_extras.f90) ----------------
 use_other_energy = .true.
 x_ctrl(1) = 5d14 ! PBH mass [g] -> reads <dir>/M5e+14/
 x_ctrl(2) = 0d0 ! number of PBHs N at the centre
@@ -53,13 +49,10 @@ x_logical_ctrl(3) = .true.
 x_ctrl(12) = 1d4 ! Teff window [K]
 x_ctrl(13) = 1.3d4
 x_integer_ctrl(1) = 1 ! every n models inside the window
-! ---------------- atmosphere ----------------
 atm_option = 'table'
 atm_table = 'WD_tau_25' ! Rohrmann+11 DA tables, BC at tau = 25
-! ---------------- crystallization: C/O phase separation ----------------
 do_phase_separation = .true.
 do_phase_separation_heating = .true.
-! ---------------- element diffusion & 22Ne sedimentation ----------------
 do_element_diffusion = .true.
 diffusion_use_full_net = .true.
 
@@ -68,13 +61,10 @@ log_directory = 'LOGS_nopbh'
 photo_directory = 'photos_nopbh'
 do_WD_sedimentation_heating = .true.
 do_diffusion_heating = .false. ! avoid double counting
-! ---------------- convection / mixing ----------------
 MLT_option = 'ML2'
 mixing_length_alpha = 1.8
 thermohaline_coeff = 1000
-! ---------------- resolution ----------------
 mesh_delta_coeff = 0.75
-! ---------------- output ----------------
 history_interval = 1 ! every step, for smooth Pdot in plot_seismology.py
 profile_interval = 50
 photo_interval = 50

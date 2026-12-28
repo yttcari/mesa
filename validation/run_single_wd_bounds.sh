@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Single-WD validation of the PBH heating: N_max(M_pbh) from the luminosity floor
-# and from the G117-B15A period drift.  Usage:  ./validation/run_single_wd_bounds.sh
+# usage: ./validation/run_single_wd_bounds.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
