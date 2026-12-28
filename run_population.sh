@@ -104,12 +104,6 @@ fi
 echo $$ > "$lock/pid"
 date '+%Y-%m-%d %H:%M:%S' > "$lock/started"
 trap 'rm -rf "$lock"' EXIT
-# also refuse if MESA is already running (e.g. a copy started before this lock existed)
-busy=$(ps -axo pid=,command= | awk '$2=="./star" || $2 ~ /\/star$/ {printf "%s ", $1}')
-if [ -n "$busy" ]; then
-    echo "A MESA star is already running (PID $busy). Stop it or wait, then start again."
-    exit 1
-fi
 
 t0=$(date +%s)
 trap 'trap - INT TERM; echo; echo "interrupted: stopping all runs"; kill 0' INT TERM

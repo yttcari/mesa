@@ -55,7 +55,7 @@ for M in "$@"; do
     mkdir -p "$dir"
     cp inlist_* rn rn1 history_columns.list profile_columns.list "$dir"/
     ln -sf ../star "$dir/star"
-    sed -i '' "s/^\( *initial_mass *= *\)[0-9.dDeE+-]*/\1${M}d0/" "$dir/inlist_common"
+    sed -i.tmp "s/^\( *initial_mass *= *\)[0-9.dDeE+-]*/\1${M}d0/" "$dir/inlist_common" && rm -f "$dir/inlist_common.tmp"
     grep -m1 "initial_mass" "$dir/inlist_common"
 
     # resume after the last stage whose model exists
