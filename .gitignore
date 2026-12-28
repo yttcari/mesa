@@ -50,3 +50,4 @@ validation/out/
 *.bak
 *.bak_*
 pbh_spectra.list
+modes.txt

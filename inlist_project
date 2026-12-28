@@ -40,9 +40,9 @@ hard_limit_for_rel_error_in_energy_conservation = 1d-3
 use_gold2_tolerances = .true.
 ! ---------------- PBH energy source (src/run_star_extras.f90) ----------------
 use_other_energy = .true.
-x_ctrl(1) = 5d14 ! PBH mass [g] at formation (= at WD birth if x_ctrl(6) = 0)
-x_ctrl(2) = 1d13 ! number of PBHs N at the centre
-x_ctrl(3) = 0d0 ! deposition mass [Msun]; <= 0 : innermost zone only
+x_ctrl(1) = 5d14 ! PBH mass [g] at formation; M_c (log-normal) or M_f (critical collapse) for a mass function
+x_ctrl(2) = 1d13 ! number of PBHs N at formation, all masses and locations
+x_ctrl(3) = 0d0 ! heat of each location spread over this mass [Msun] around it; <= 0 : one zone
 ! luminosity-floor stop: L_surf <= (1+tol)*L_pbh after a minimum age
 x_logical_ctrl(1) = .true.
 x_ctrl(4) = 1d9 ! minimum age before the floor stop [yr]
@@ -52,9 +52,24 @@ x_logical_ctrl(2) = .true. ! evolve the PBH mass (.false.: fixed at x_ctrl(1))
 x_ctrl(6) = 0d0 ! cosmic age at WD birth [yr] = progenitor birth + progenitor lifetime (star_age in the .mod header, 4.33d8 for co_wd_settled.mod); run_population.sh -b sets it
 x_ctrl(7) = 0d0 ! Bondi lambda; 0 = no accretion, 1 = Bondi
 x_ctrl(8) = 0d0 ! accretion efficiency: heat = eps * dM/dt_acc * c^2
-x_ctrl(9) = 1d-1 ! max fractional PBH mass change per step (heat is integrated along M(t), so energy is kept at any value)
+x_ctrl(9) = 1d-1 ! max relative change of the total PBH heat per step (heat is integrated along M(t), so energy is kept at any value)
 x_ctrl(10) = 1d11 ! PBH counted as evaporated below this mass [g]
-x_ctrl(11) = 1d-3 ! stop when N * M_PBH exceeds this [Msun]
+x_ctrl(11) = 1d-3 ! stop when the total PBH mass exceeds this [Msun]
+! PBH populations = formation-mass nodes x location nodes
+x_integer_ctrl(2) = 0 ! mass function psi ~ dN/dlnM: 0 one mass x_ctrl(1); 1 log-normal; 2 power law; 3 critical collapse; 4 table
+x_ctrl(14) = 0.5d0 ! log-normal sigma (M_c = x_ctrl(1))
+x_ctrl(15) = -0.5d0 ! power law psi ~ M^(gamma-1): gamma (-1/2 for formation in the radiation era)
+x_ctrl(16) = 1d14 ! power law M_min [g]
+x_ctrl(17) = 1d15 ! power law M_max [g]
+x_character_ctrl(3) = 'pbh_mass_function.txt' ! table: M [g], psi
+x_integer_ctrl(3) = 10 ! mass nodes per decade
+x_integer_ctrl(4) = 200 ! mass nodes per decade for masses that evaporate during the run
+x_integer_ctrl(5) = 0 ! location: 0 centre; 1 per gram, q < x_ctrl(18); 2 per volume, r < x_ctrl(19) R; 3 Gaussian, r_c = x_ctrl(19) R; 4 table
+x_ctrl(18) = 1d-2 ! q_max (q = m/M)
+x_ctrl(19) = 0.1d0 ! r_max or r_c in units of the stellar radius R
+x_character_ctrl(4) = 'pbh_location.txt' ! table: q, dN/dq
+x_integer_ctrl(6) = 10 ! location nodes (equal numbers of PBHs)
+x_integer_ctrl(7) = 50 ! write LOGS/pbh_populations.data every n models; 0 = never
 ! x_character_ctrl(1), (2) (spectra dir, mass grid) are set in inlist_paths, from paths.env
 ! seismology: GYRE l = 1, 2 g modes (gyre.in) -> LOGS/gyre_modes.data
 x_logical_ctrl(3) = .true.

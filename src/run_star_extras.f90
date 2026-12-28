@@ -13,12 +13,15 @@
 !   You should have received a copy of the GNU Lesser General Public License
 !   along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-! Heats a cooling white dwarf with N PBHs at its centre. Settings live in inlist_project.
-!  - Hawking power from BlackHawk (Hazma) spectra on a PBH mass grid. Only the secondary
+! Heats a cooling white dwarf with PBHs. Settings live in inlist_project.
+!  - Hawking power from BlackHawk spectra on a PBH mass grid. Only the secondary
 !    spectrum is deposited; the mass-loss rate uses every primary channel.
-!  - PBH mass in s% xtra(1): dM/dt = -alpha(M)/M^2 + 4 pi lambda G^2 M^2 rho_c / c_s^3.
-!    The heat is the energy released along M(t) over each step, divided by dt, so energy is
-!    kept however far M moves in one step.
+!  - The PBHs are populations p = (mass node i, location node j) with number N_p, mass M_p(t)
+!    and enclosed-mass fraction q_j. Mass nodes are quadrature points of the formation mass
+!    function, dense where PBHs evaporate during the run; location nodes are equal-number
+!    quantiles of the spatial distribution.
+!  - dM/dt = -alpha(M)/M^2 + 4 pi lambda G^2 M^2 rho/c_s^3 at the population's zone. The heat
+!    is the energy released along M(t) over each step, divided by dt.
 !  - Optional GYRE g-mode periods in a Teff window, written to LOGS/gyre_modes.data.
 
 module run_star_extras
@@ -35,7 +38,6 @@ module run_star_extras
 
    real(dp), parameter :: GEV_TO_ERG = 1d9*ev2erg
    real(dp), parameter :: m_e_GeV = 0.511d-3
-   integer, parameter :: i_M = 1   ! s% xtra(i_M) = PBH mass [g]
 
    ! one BlackHawk mass
    type pbh_spectrum
@@ -47,8 +49,16 @@ module run_star_extras
 
    type(pbh_spectrum), allocatable :: spec(:)
    logical :: pbh_on = .false.
-   real(dp) :: M_step = 0d0   ! PBH mass at the end of the step being taken
-   character(len=strlen) :: gyre_file
+   character(len=strlen) :: gyre_file, pop_file
+
+   ! populations p = (i-1)*nloc + j; saved in photos
+   integer :: nmass = 0, nloc = 0
+   real(dp), allocatable :: M0(:)              ! formation mass of node i [g]
+   real(dp), allocatable :: loc_q(:)           ! enclosed-mass fraction of node j
+   real(dp), allocatable :: pop_N(:), pop_M(:) ! number, mass [g]
+   real(dp), allocatable :: pop_Mnew(:), pop_L(:)   ! end-of-step mass, mean heat [erg/s] of the step
+   real(dp) :: L_step = 0d0, L_prev = 0d0      ! total mean heat of this and the last accepted step
+   real(dp) :: win_lo = 0d0, win_hi = 0d0      ! formation masses evaporating during the run
 
 contains
 
@@ -56,53 +66,89 @@ contains
       integer, intent(in) :: id
       integer, intent(out) :: ierr
       type(star_info), pointer :: s
-      integer :: k, nz, k_out
-      real(dp) :: E_F, E_int, acc, M, L_tot, M_heat, E
+      integer :: i, j, p, k, kp, k1, k2
+      real(dp) :: E_F, E_int, acc, E, H
+      real(dp), allocatable :: beta(:)
 
       ierr = 0
       call star_ptr(id, s, ierr)
       if (ierr /= 0) return
 
-      nz = s% nz
-      do k = 1, nz
+      do k = 1, s% nz
          s% extra_heat(k) = 0d0
       end do
-      M = s% xtra(i_M)
-      if (.not. pbh_on .or. M <= 0d0) return
+      L_step = 0d0
+      if (.not. pbh_on) return
 
-      call centre(s, E_F, E_int, acc)
-      if (s% x_logical_ctrl(2)) then
-         M_step = evolve_mass(M, s% dt, acc, heat_beta(E_F, E_int), s% x_ctrl(8), s% x_ctrl(10), E)
-         L_tot = s% x_ctrl(2) * E / s% dt
-      else
-         L_tot = s% x_ctrl(2) * L_dep(M, acc, heat_beta(E_F, E_int), s% x_ctrl(8))
-      end if
-
-      ! spread evenly over the innermost x_ctrl(3) Msun (at least one zone)
-      M_heat = 0d0
-      k_out = nz
-      do k = nz, 1, -1
-         M_heat = M_heat + s% dm(k)
-         k_out = k
-         if (M_heat >= s% x_ctrl(3)*Msun) exit
-      end do
-      do k = k_out, nz
-         s% extra_heat(k) = L_tot / M_heat
+      do j = 1, nloc
+         kp = zone_of(s, loc_q(j))
+         call local(s, kp, E_F, E_int, acc)
+         beta = heat_beta(E_F, E_int)
+         H = 0d0
+         do i = 1, nmass
+            p = (i-1)*nloc + j
+            pop_Mnew(p) = pop_M(p)
+            pop_L(p) = 0d0
+            if (pop_M(p) <= 0d0) cycle
+            if (s% x_logical_ctrl(2)) then
+               pop_Mnew(p) = evolve_mass(pop_M(p), s% dt, acc, beta, s% x_ctrl(8), s% x_ctrl(10), E)
+               pop_L(p) = pop_N(p)*E/s% dt
+            else
+               pop_L(p) = pop_N(p)*L_dep(pop_M(p), acc, beta, s% x_ctrl(8))
+            end if
+            H = H + pop_L(p)
+         end do
+         L_step = L_step + H
+         call heat_zones(s, loc_q(j), kp, k1, k2)
+         do k = k1, k2
+            s% extra_heat(k) = s% extra_heat(k) + H/sum(s% dm(k1:k2))
+         end do
       end do
    end subroutine pbh_other_energy
 
 
-   ! Fermi energy and mean sea-electron energy [GeV] at the centre, and the Bondi
-   ! coefficient acc [1/(g s)] with dM/dt_acc = acc*M^2
-   subroutine centre(s, E_F, E_int, acc)
+   ! zone holding enclosed-mass fraction q (q = 0: the central zone)
+   integer function zone_of(s, q) result(k)
       type(star_info), pointer :: s
+      real(dp), intent(in) :: q
+      k = s% nz
+      do while (k > 1 .and. s% q(k) < q)
+         k = k - 1
+      end do
+   end function zone_of
+
+
+   ! zones k1 (outer) to k2 (inner) sharing the heat of a location: x_ctrl(3) Msun around it,
+   ! starting at the centre when it is closer than half that
+   subroutine heat_zones(s, q, kp, k1, k2)
+      type(star_info), pointer :: s
+      real(dp), intent(in) :: q
+      integer, intent(in) :: kp
+      integer, intent(out) :: k1, k2
+      real(dp) :: m_lo, m_hi
+      m_lo = max(0d0, q*s% mstar - 0.5d0*s% x_ctrl(3)*Msun)
+      m_hi = m_lo + s% x_ctrl(3)*Msun
+      k1 = kp
+      do while (k1 > 1 .and. s% m(k1) < m_hi)
+         k1 = k1 - 1
+      end do
+      k2 = kp
+      do while (k2 < s% nz .and. s% m(k2+1) > m_lo)
+         k2 = k2 + 1
+      end do
+   end subroutine heat_zones
+
+
+   ! Fermi energy and mean sea-electron energy [GeV] in zone k, and the Bondi coefficient
+   ! acc [1/(g s)] with dM/dt_acc = acc*M^2
+   subroutine local(s, k, E_F, E_int, acc)
+      type(star_info), pointer :: s
+      integer, intent(in) :: k
       real(dp), intent(out) :: E_F, E_int, acc
-      integer :: nz
-      nz = s% nz
-      E_F   = s% eta(nz) * kerg * s% T(nz) / GEV_TO_ERG
-      E_int = elec_int_GeV(s% rho(nz), s% T(nz), s% ye(nz))
-      acc   = 4d0*pi*s% x_ctrl(7)*standard_cgrav**2*s% rho(nz)/s% csound(nz)**3
-   end subroutine centre
+      E_F   = s% eta(k) * kerg * s% T(k) / GEV_TO_ERG
+      E_int = elec_int_GeV(s% rho(k), s% T(k), s% ye(k))
+      acc   = 4d0*pi*s% x_ctrl(7)*standard_cgrav**2*s% rho(k)/s% csound(k)**3
+   end subroutine local
 
 
    ! L1*M^2 on the mass grid [erg g^2/s] for the local E_F, E_int
@@ -139,11 +185,11 @@ contains
 
    ! RK4 for one PBH over dt [s], in sub-steps of at most 1% mass change: returns the new
    ! mass and the heat E [erg] left in the star; below M_end the PBH is gone
-   real(dp) function evolve_mass(M0, dt, acc, beta, eps, M_end, E) result(M)
-      real(dp), intent(in) :: M0, dt, acc, beta(:), eps, M_end
+   real(dp) function evolve_mass(M_start, dt, acc, beta, eps, M_end, E) result(M)
+      real(dp), intent(in) :: M_start, dt, acc, beta(:), eps, M_end
       real(dp), intent(out) :: E
       real(dp) :: t, h, k1, k2, k3, k4, Ma, Mb, Mc
-      M = M0
+      M = M_start
       E = 0d0
       t = 0d0
       do while (t < dt .and. M > M_end)
@@ -168,22 +214,337 @@ contains
    ! linear in log M between grid masses, constant beyond the ends
    real(dp) function interp_logM(M, y) result(v)
       real(dp), intent(in) :: M, y(:)
+      v = lin_interp(log(M), log(spec(:)% M), y)
+   end function interp_logM
+
+
+   ! linear interpolation in x (ascending), constant beyond the ends
+   real(dp) function lin_interp(x, xs, ys) result(v)
+      real(dp), intent(in) :: x, xs(:), ys(:)
       integer :: i, n
-      real(dp) :: w
-      n = size(spec)
-      if (M <= spec(1)% M) then
-         v = y(1)
-      else if (M >= spec(n)% M) then
-         v = y(n)
+      n = size(xs)
+      if (x <= xs(1)) then
+         v = ys(1)
+      else if (x >= xs(n)) then
+         v = ys(n)
       else
          i = 1
-         do while (spec(i+1)% M < M)
+         do while (xs(i+1) < x)
             i = i + 1
          end do
-         w = log(M/spec(i)% M) / log(spec(i+1)% M/spec(i)% M)
-         v = (1d0 - w)*y(i) + w*y(i+1)
+         v = ys(i) + (ys(i+1) - ys(i))*(x - xs(i))/(xs(i+1) - xs(i))
       end if
-   end function interp_logM
+   end function lin_interp
+
+
+   ! two-column text file; lines that do not read as two numbers are skipped
+   subroutine read_two_columns(fname, tab)
+      character(len=*), intent(in) :: fname
+      real(dp), allocatable, intent(out) :: tab(:,:)
+      real(dp) :: a, b
+      real(dp), allocatable :: buf(:,:)
+      integer :: unit, ios, n
+      allocate(buf(2, 100000))
+      n = 0
+      open(newunit=unit, file=trim(fname), status='old', action='read')
+      do
+         read(unit, *, iostat=ios) a, b
+         if (ios < 0) exit
+         if (ios > 0) cycle
+         n = n + 1
+         buf(:, n) = [a, b]
+      end do
+      close(unit)
+      tab = transpose(buf(:, 1:n))
+   end subroutine read_two_columns
+
+
+   ! ------------------------------------------------------------------ PBH populations
+
+   ! Hawking lifetime of a PBH formed with mass M [s]: int_0^M m^2/alpha(m) dm
+   real(dp) function tau_evap(M)
+      real(dp), intent(in) :: M
+      real(dp) :: lnm(400), f(400)
+      integer :: i
+      do i = 1, 400
+         lnm(i) = log(1d8) + (log(M) - log(1d8))*(i - 1)/399d0
+         f(i) = exp(3d0*lnm(i))/interp_logM(exp(lnm(i)), spec(:)% alpha)
+      end do
+      tau_evap = trapz(f, lnm)
+   end function tau_evap
+
+
+   ! formation mass that evaporates (Hawking only) at cosmic time t [s]
+   real(dp) function M_evap(t)
+      real(dp), intent(in) :: t
+      real(dp) :: lo, hi, mid
+      integer :: it
+      lo = log(1d8)
+      hi = log(1d22)
+      do it = 1, 80
+         mid = 0.5d0*(lo + hi)
+         if (tau_evap(exp(mid)) < t) then
+            lo = mid
+         else
+            hi = mid
+         end if
+      end do
+      M_evap = exp(0.5d0*(lo + hi))
+   end function M_evap
+
+
+   ! formation mass function psi(M) (Carr's convention, proportional to dN/dlnM),
+   ! x_integer_ctrl(2) = 1 log-normal (M_c = x_ctrl(1), sigma = x_ctrl(14));
+   ! 2 power law M^(gamma-1) (gamma = x_ctrl(15)); 3 critical collapse M^2.85 exp(-(M/M_f)^2.85)
+   ! (M_f = x_ctrl(1)); 4 table x_character_ctrl(3) (M [g], psi)
+   real(dp) function psi(s, lnM, tab)
+      type(star_info), pointer :: s
+      real(dp), intent(in) :: lnM, tab(:,:)
+      real(dp) :: x
+      select case (s% x_integer_ctrl(2))
+      case (1)
+         x = (lnM - log(s% x_ctrl(1)))/s% x_ctrl(14)
+         psi = exp(-lnM - 0.5d0*x*x)
+      case (2)
+         psi = exp((s% x_ctrl(15) - 1d0)*lnM)
+      case (3)
+         x = exp(lnM)/s% x_ctrl(1)
+         psi = x**2.85d0*exp(-x**2.85d0)
+      case default
+         psi = lin_interp(lnM, log(tab(:,1)), tab(:,2))
+      end select
+   end function psi
+
+
+   ! quadrature nodes M0(i), weights w(i) (sum 1) of the formation mass function in ln M:
+   ! x_integer_ctrl(3) per decade, x_integer_ctrl(4) per decade for formation masses that
+   ! evaporate between WD birth and max_age; Simpson's rule in each cell.
+   ! x_integer_ctrl(2) = 0: one mass x_ctrl(1)
+   subroutine mass_nodes(s, w)
+      type(star_info), pointer :: s
+      real(dp), allocatable, intent(out) :: w(:)
+      real(dp), allocatable :: e(:), tab(:,:)
+      real(dp) :: lo, hi, x, xn, d, w1, w2, a, b, m
+      integer :: i
+
+      if (s% x_integer_ctrl(2) == 0) then
+         nmass = 1
+         M0 = [s% x_ctrl(1)]
+         w = [1d0]
+         return
+      end if
+
+      allocate(tab(1, 2))
+      select case (s% x_integer_ctrl(2))
+      case (1)
+         lo = log(s% x_ctrl(1)) - 5d0*s% x_ctrl(14)
+         hi = log(s% x_ctrl(1)) + 5d0*s% x_ctrl(14)
+      case (2)
+         lo = log(s% x_ctrl(16))
+         hi = log(s% x_ctrl(17))
+      case (3)
+         lo = log(s% x_ctrl(1)) - 3.5d0
+         hi = log(s% x_ctrl(1)) + 1.2d0
+      case default
+         call read_two_columns(s% x_character_ctrl(3), tab)
+         lo = log(tab(1,1))
+         hi = log(tab(size(tab,1),1))
+      end select
+
+      win_lo = 0.9d0*M_evap(s% x_ctrl(6)*secyer)
+      win_hi = 1.1d0*M_evap((s% x_ctrl(6) + s% max_age)*secyer)
+      w1 = log(win_lo)
+      w2 = log(win_hi)
+
+      e = [lo]
+      x = lo
+      do while (x < hi)
+         d = ln10/s% x_integer_ctrl(3)
+         if (x >= w1 .and. x < w2) d = ln10/s% x_integer_ctrl(4)
+         xn = min(x + d, hi)
+         if (x < w1 .and. xn > w1) xn = w1
+         if (x < w2 .and. xn > w2) xn = w2
+         e = [e, xn]
+         x = xn
+      end do
+
+      nmass = size(e) - 1
+      allocate(M0(nmass), w(nmass))
+      do i = 1, nmass
+         a = e(i)
+         b = e(i+1)
+         m = 0.5d0*(a + b)
+         M0(i) = exp(m)
+         w(i) = (b - a)*(psi(s, a, tab) + 4d0*psi(s, m, tab) + psi(s, b, tab))/6d0
+      end do
+      w = w/sum(w)
+   end subroutine mass_nodes
+
+
+   ! x_integer_ctrl(6) equal-number quantiles (enclosed-mass fraction) of the spatial
+   ! distribution x_integer_ctrl(5): 0 centre (one node); 1 per gram, q < x_ctrl(18);
+   ! 2 per volume, r < x_ctrl(19) R; 3 per volume ~ exp(-r^2/r_c^2), r_c = x_ctrl(19) R;
+   ! 4 table x_character_ctrl(4) (q, dN/dq)
+   subroutine location_nodes(s)
+      type(star_info), pointer :: s
+      real(dp), allocatable :: F(:), tab(:,:)
+      real(dp) :: q_in, r_in, R, target
+      integer :: k, j, nz
+
+      if (s% x_integer_ctrl(5) == 0) then
+         nloc = 1
+         loc_q = [0d0]
+         return
+      end if
+
+      nz = s% nz
+      R = s% r(1)
+      if (s% x_integer_ctrl(5) == 4) call read_two_columns(s% x_character_ctrl(4), tab)
+      allocate(F(nz+1))
+      F(nz+1) = 0d0
+      do k = nz, 1, -1
+         q_in = 0d0
+         r_in = 0d0
+         if (k < nz) then
+            q_in = s% q(k+1)
+            r_in = s% r(k+1)
+         end if
+         select case (s% x_integer_ctrl(5))
+         case (1)
+            F(k) = merge(s% dm(k), 0d0, q_in < s% x_ctrl(18))
+         case (2)
+            F(k) = merge(s% dm(k)/s% rho(k), 0d0, r_in < s% x_ctrl(19)*R)
+         case (3)
+            F(k) = s% dm(k)/s% rho(k)*exp(-(0.5d0*(s% r(k) + r_in)/(s% x_ctrl(19)*R))**2)
+         case default
+            F(k) = lin_interp(0.5d0*(s% q(k) + q_in), tab(:,1), tab(:,2))*(s% q(k) - q_in)
+         end select
+         F(k) = F(k) + F(k+1)
+      end do
+      F = F/F(1)
+
+      nloc = s% x_integer_ctrl(6)
+      allocate(loc_q(nloc))
+      do j = 1, nloc
+         target = (j - 0.5d0)/nloc
+         k = nz
+         do while (F(k) < target)
+            k = k - 1
+         end do
+         q_in = 0d0
+         if (k < nz) q_in = s% q(k+1)
+         loc_q(j) = q_in + (target - F(k+1))/(F(k) - F(k+1))*(s% q(k) - q_in)
+      end do
+   end subroutine location_nodes
+
+
+   ! N = x_ctrl(2) PBHs at formation, shared by the mass weights and equally by the locations;
+   ! each mass node evaporates (Hawking only) until the WD is born at cosmic time x_ctrl(6)
+   subroutine build_populations(s)
+      type(star_info), pointer :: s
+      real(dp), allocatable :: w(:), beta(:)
+      real(dp) :: Mb, E
+      integer :: i, j, p
+
+      call mass_nodes(s, w)
+      call location_nodes(s)
+      allocate(pop_N(nmass*nloc), pop_M(nmass*nloc), pop_Mnew(nmass*nloc), pop_L(nmass*nloc))
+      beta = heat_beta(0d0, 0d0)
+      do i = 1, nmass
+         Mb = evolve_mass(M0(i), s% x_ctrl(6)*secyer, 0d0, beta, 0d0, s% x_ctrl(10), E)
+         do j = 1, nloc
+            p = (i-1)*nloc + j
+            pop_N(p) = s% x_ctrl(2)*w(i)/nloc
+            pop_M(p) = Mb
+         end do
+      end do
+      pop_Mnew = pop_M
+      pop_L = 0d0
+   end subroutine build_populations
+
+
+   subroutine report_populations(s)
+      type(star_info), pointer :: s
+      real(dp), allocatable :: beta(:)
+      real(dp) :: E_F, E_int, acc, Na, NM, LH
+      integer :: i, j, p
+      Na = 0d0
+      NM = 0d0
+      LH = 0d0
+      do j = 1, nloc
+         call local(s, zone_of(s, loc_q(j)), E_F, E_int, acc)
+         beta = heat_beta(E_F, E_int)
+         do i = 1, nmass
+            p = (i-1)*nloc + j
+            if (pop_M(p) <= 0d0) cycle
+            Na = Na + pop_N(p)
+            NM = NM + pop_N(p)*pop_M(p)
+            LH = LH + pop_N(p)*L_hawking(pop_M(p), beta)
+         end do
+      end do
+      write(*,'(a)')          ' ------------------------------ PBH populations -------------------------------'
+      write(*,'(a,1pe12.4)')  ' number at formation             : ', s% x_ctrl(2)
+      write(*,'(a,i3,a,i6)')  ' mass function, mass nodes       : ', s% x_integer_ctrl(2), '  ', nmass
+      write(*,'(a,1p2e12.4)') ' formation masses [g]            : ', minval(M0), maxval(M0)
+      if (win_hi > 0d0) write(*,'(a,1p2e12.4)') ' dense nodes (evaporate in run)  : ', win_lo, win_hi
+      write(*,'(a,i3,a,i6)')  ' location type, location nodes   : ', s% x_integer_ctrl(5), '  ', nloc
+      write(*,'(a,99f7.4)')   ' location nodes q = m/M          : ', loc_q
+      write(*,'(a,1pe12.4)')  ' cosmic age at WD birth [yr]     : ', s% x_ctrl(6)
+      write(*,'(a,1pe12.4)')  ' alive now                       : ', Na
+      if (Na > 0d0) write(*,'(a,1pe12.4)') ' mean mass now [g]               : ', NM/Na
+      write(*,'(a,1pe12.4)')  ' L_hawking, all PBHs [Lsun]      : ', LH/Lsun
+      write(*,'(a,l2)')       ' mass evolves                    : ', s% x_logical_ctrl(2)
+      write(*,'(a,1p2e12.4)') ' Bondi lambda, efficiency        : ', s% x_ctrl(7), s% x_ctrl(8)
+      write(*,'(a)')          ' ------------------------------------------------------------------------------'
+   end subroutine report_populations
+
+
+   subroutine pop_file_startup(s, restart)
+      type(star_info), pointer :: s
+      logical, intent(in) :: restart
+      integer :: unit
+      pop_file = trim(s% log_directory)//'/pbh_populations.data'
+      if (restart) return
+      if (.not. folder_exists(trim(s% log_directory))) call mkdir(trim(s% log_directory))
+      open(newunit=unit, file=trim(pop_file), status='replace', action='write')
+      write(unit,'(a8,2a20,3a8,5a20)') 'model', 'star_age', 'cosmic_age', 'p', 'i', 'j', &
+         'M_form', 'M', 'N', 'q', 'L'
+      close(unit)
+   end subroutine pop_file_startup
+
+
+   subroutine write_populations(s)
+      type(star_info), pointer :: s
+      integer :: unit, i, j, p
+      open(newunit=unit, file=trim(pop_file), position='append', action='write')
+      do i = 1, nmass
+         do j = 1, nloc
+            p = (i-1)*nloc + j
+            write(unit,'(i8,1p,2e20.12,0p,3i8,1p,5e20.12)') s% model_number, s% star_age, &
+               s% star_age + s% x_ctrl(6), p, i, j, M0(i), pop_M(p), pop_N(p), loc_q(j), pop_L(p)
+         end do
+      end do
+      close(unit)
+   end subroutine write_populations
+
+
+   subroutine pbh_photo_write(id, iounit)
+      integer, intent(in) :: id, iounit
+      write(iounit) nmass, nloc
+      if (nmass*nloc > 0) write(iounit) M0, loc_q, pop_N, pop_M, L_prev
+   end subroutine pbh_photo_write
+
+
+   subroutine pbh_photo_read(id, iounit, ierr)
+      integer, intent(in) :: id, iounit
+      integer, intent(out) :: ierr
+      read(iounit, iostat=ierr) nmass, nloc
+      if (ierr /= 0 .or. nmass*nloc == 0) return
+      allocate(M0(nmass), loc_q(nloc), pop_N(nmass*nloc), pop_M(nmass*nloc), pop_L(nmass*nloc))
+      read(iounit, iostat=ierr) M0, loc_q, pop_N, pop_M, L_prev
+      pop_Mnew = pop_M
+      pop_L = 0d0
+   end subroutine pbh_photo_read
 
 
    ! power one PBH of a grid mass leaves in the star [GeV/s]
@@ -452,6 +813,8 @@ contains
       if (ierr /= 0) return
 
       s% other_energy => pbh_other_energy
+      s% other_photo_write => pbh_photo_write
+      s% other_photo_read => pbh_photo_read
 
       s% extras_startup => extras_startup
       s% extras_start_step => extras_start_step
@@ -475,7 +838,6 @@ contains
       logical, intent(in) :: restart
       integer, intent(out) :: ierr
       type (star_info), pointer :: s
-      real(dp) :: E_F, E_int, acc, M, E
       ierr = 0
       call star_ptr(id, s, ierr)
       if (ierr /= 0) return
@@ -485,34 +847,13 @@ contains
       pbh_on = s% use_other_energy .and. s% x_ctrl(2) > 0d0
       if (.not. pbh_on) then
          write(*,*) 'PBH: no PBH heating (use_other_energy = .false. or N = 0)'
-         s% xtra(i_M) = 0d0
          return
       end if
       call load_pbh_spectra(s, ierr)
       if (ierr /= 0) return
-
-      ! x_ctrl(1) is the PBH mass at formation; Hawking only until the WD is born
-      ! at cosmic time x_ctrl(6) (accretion in the progenitor is neglected)
-      call centre(s, E_F, E_int, acc)
-      if (.not. restart) s% xtra(i_M) = evolve_mass(s% x_ctrl(1), s% x_ctrl(6)*secyer, 0d0, &
-         heat_beta(E_F, E_int), 0d0, s% x_ctrl(10), E)
-      M = s% xtra(i_M)
-      write(*,'(a)')         ' ------------------------------ PBH energy source -----------------------------'
-      write(*,'(a,1pe12.4)') ' number of PBHs N              : ', s% x_ctrl(2)
-      write(*,'(a,1pe12.4)') ' mass at formation [g]         : ', s% x_ctrl(1)
-      write(*,'(a,1pe12.4)') ' cosmic age at WD birth [yr]   : ', s% x_ctrl(6)
-      write(*,'(a,1pe12.4)') ' mass now [g]                  : ', M
-      write(*,'(a,l2)')      ' mass evolves                  : ', s% x_logical_ctrl(2)
-      write(*,'(a,1p2e12.4)')' Bondi lambda, efficiency      : ', s% x_ctrl(7), s% x_ctrl(8)
-      if (M > 0d0) then
-         write(*,'(a,1pe12.4)') ' L_hawking, all PBHs [Lsun]    : ', &
-            s% x_ctrl(2)*L_hawking(M, heat_beta(E_F, E_int))/Lsun
-         write(*,'(a,1p2e12.4)')' dM/dt hawking, bondi [g/s]    : ', &
-            -interp_logM(M, spec(:)% alpha)/(M*M), acc*M*M
-      end if
-      if (acc > 0d0) write(*,'(a,1pe12.4)') ' M where Hawking = Bondi [g]   : ', &
-         pow(interp_logM(M, spec(:)% alpha)/acc, 0.25d0)
-      write(*,'(a)')         ' ------------------------------------------------------------------------------'
+      if (.not. restart) call build_populations(s)
+      if (s% x_integer_ctrl(7) > 0) call pop_file_startup(s, restart)
+      call report_populations(s)
    end subroutine extras_startup
 
 
@@ -535,8 +876,8 @@ contains
       extras_check_model = keep_going
       if (.not. pbh_on) return
 
-      if (s% x_logical_ctrl(2) .and. s% x_ctrl(2)*s% xtra(i_M) > s% x_ctrl(11)*Msun) then
-         write(*,'(a,1pe12.4)') ' PBHs have swallowed [Msun]: ', s% x_ctrl(2)*s% xtra(i_M)/Msun
+      if (s% x_logical_ctrl(2) .and. sum(pop_N*pop_Mnew) > s% x_ctrl(11)*Msun) then
+         write(*,'(a,1pe12.4)') ' PBHs have swallowed [Msun]: ', sum(pop_N*pop_Mnew)/Msun
          termination_code_str(t_xtra2) = 'PBHs swallowed x_ctrl(11) Msun'
          s% termination_code = t_xtra2
          extras_check_model = terminate
@@ -559,27 +900,28 @@ contains
    end function extras_check_model
 
 
-   ! take the PBH mass reached over the step (from pbh_other_energy) and cap the next step
-   ! at a fractional mass change x_ctrl(9); then GYRE
+   ! take the masses reached over the step (from pbh_other_energy), cap the next step at a
+   ! relative change x_ctrl(9) of the total PBH heat, write the populations; then GYRE
    integer function extras_finish_step(id)
       integer, intent(in) :: id
-      integer :: ierr
+      integer :: ierr, n_alive
       type (star_info), pointer :: s
-      real(dp) :: E_F, E_int, acc, M
       ierr = 0
       call star_ptr(id, s, ierr)
       if (ierr /= 0) return
       extras_finish_step = keep_going
 
-      if (pbh_on .and. s% x_logical_ctrl(2) .and. s% xtra(i_M) > 0d0) then
-         M = M_step
-         s% xtra(i_M) = M
-         if (M > 0d0) then
-            call centre(s, E_F, E_int, acc)
-            s% dt_next = min(s% dt_next, s% x_ctrl(9)*M/abs(mdot(M, acc)))
-         else
-            write(*,'(a,1pe12.4)') ' PBHs evaporated at age [yr]: ', s% star_age
-         end if
+      if (pbh_on .and. s% x_logical_ctrl(2)) then
+         n_alive = count(pop_M > 0d0)
+         pop_M = pop_Mnew
+         if (count(pop_M > 0d0) < n_alive) write(*,'(a,i6,a,i6,a,1pe12.4)') ' PBH populations evaporated:', &
+            n_alive - count(pop_M > 0d0), ', left:', count(pop_M > 0d0), ', age [yr]:', s% star_age
+         if (L_prev > 0d0 .and. L_step > 0d0 .and. L_step /= L_prev) &
+            s% dt_next = min(s% dt_next, s% x_ctrl(9)*s% dt*L_step/abs(L_step - L_prev))
+         L_prev = L_step
+      end if
+      if (pbh_on .and. s% x_integer_ctrl(7) > 0) then
+         if (mod(s% model_number, s% x_integer_ctrl(7)) == 0) call write_populations(s)
       end if
 
       if (s% x_logical_ctrl(3)) call gyre_modes(s)
@@ -588,8 +930,8 @@ contains
 
    integer function how_many_extra_history_columns(id)
       integer, intent(in) :: id
-      ! MESA's own extra_L column gives the total PBH heating
-      how_many_extra_history_columns = 7
+      ! MESA's own extra_L column gives the total PBH heating (mean over the step)
+      how_many_extra_history_columns = 9
    end function how_many_extra_history_columns
 
 
@@ -599,38 +941,59 @@ contains
       real(dp) :: vals(n)
       integer, intent(out) :: ierr
       type(star_info), pointer :: s
-      real(dp) :: E_F, E_int, acc, M
+      real(dp), allocatable :: beta(:)
+      real(dp) :: E_F, E_int, acc, M, Na, NM, mh, ma, LH, LA
+      integer :: i, j, p
       ierr = 0
       call star_ptr(id, s, ierr)
       if (ierr /= 0) return
 
       names(1) = 'crystal_mass_frac'   ! boundary set by MESA's phase separation
-      names(2) = 'pbh_mass'            ! g, one PBH
-      names(3) = 'pbh_mdot_hawking'    ! g/s, one PBH (< 0)
-      names(4) = 'pbh_mdot_acc'        ! g/s, one PBH
-      names(5) = 'log_pbh_L_hawking'   ! Lsun, all PBHs
-      names(6) = 'log_pbh_L_acc'       ! Lsun, all PBHs
+      names(2) = 'pbh_mass'            ! g, number-weighted mean of the PBHs alive
+      names(3) = 'pbh_mdot_hawking'    ! g/s, mean per PBH alive (< 0)
+      names(4) = 'pbh_mdot_acc'        ! g/s, mean per PBH alive
+      names(5) = 'log_pbh_L_hawking'   ! Lsun, all PBHs, at the end of the step
+      names(6) = 'log_pbh_L_acc'       ! Lsun, all PBHs, at the end of the step
       names(7) = 'cosmic_age'          ! yr
+      names(8) = 'pbh_number_alive'
+      names(9) = 'pbh_total_mass'      ! Msun, all PBHs
       vals = 0d0
       vals(1) = max(0d0, s% crystal_core_boundary_mass) / s% mstar
       vals(5) = -99d0
       vals(6) = -99d0
       vals(7) = s% star_age + s% x_ctrl(6)
+      if (.not. pbh_on) return
 
-      M = s% xtra(i_M)
-      if (.not. pbh_on .or. M <= 0d0) return
-      call centre(s, E_F, E_int, acc)
-      vals(2) = M
-      vals(3) = -interp_logM(M, spec(:)% alpha)/(M*M)
-      vals(4) = acc*M*M
-      vals(5) = safe_log10(s% x_ctrl(2)*L_hawking(M, heat_beta(E_F, E_int))/Lsun)
-      vals(6) = safe_log10(s% x_ctrl(2)*s% x_ctrl(8)*acc*M*M*clight*clight/Lsun)
+      Na = 0d0; NM = 0d0; mh = 0d0; ma = 0d0; LH = 0d0; LA = 0d0
+      do j = 1, nloc
+         call local(s, zone_of(s, loc_q(j)), E_F, E_int, acc)
+         beta = heat_beta(E_F, E_int)
+         do i = 1, nmass
+            p = (i-1)*nloc + j
+            M = pop_M(p)
+            if (M <= 0d0) cycle
+            Na = Na + pop_N(p)
+            NM = NM + pop_N(p)*M
+            mh = mh - pop_N(p)*interp_logM(M, spec(:)% alpha)/(M*M)
+            ma = ma + pop_N(p)*acc*M*M
+            LH = LH + pop_N(p)*L_hawking(M, beta)
+            LA = LA + pop_N(p)*s% x_ctrl(8)*acc*M*M*clight*clight
+         end do
+      end do
+      if (Na <= 0d0) return
+      vals(2) = NM/Na
+      vals(3) = mh/Na
+      vals(4) = ma/Na
+      vals(5) = safe_log10(LH/Lsun)
+      vals(6) = safe_log10(LA/Lsun)
+      vals(8) = Na
+      vals(9) = NM/Msun
    end subroutine data_for_extra_history_columns
 
 
    integer function how_many_extra_profile_columns(id)
       integer, intent(in) :: id
-      how_many_extra_profile_columns = 0
+      how_many_extra_profile_columns = 1
    end function how_many_extra_profile_columns
 
 
@@ -639,13 +1002,21 @@ contains
       character (len=maxlen_profile_column_name) :: names(n)
       real(dp) :: vals(nz,n)
       integer, intent(out) :: ierr
+      type(star_info), pointer :: s
+      integer :: k
       ierr = 0
+      call star_ptr(id, s, ierr)
+      if (ierr /= 0) return
+      names(1) = 'pbh_eps'   ! erg/g/s
+      do k = 1, nz
+         vals(k,1) = s% extra_heat(k)% val
+      end do
    end subroutine data_for_extra_profile_columns
 
 
    integer function how_many_extra_history_header_items(id)
       integer, intent(in) :: id
-      how_many_extra_history_header_items = 5
+      how_many_extra_history_header_items = 9
    end function how_many_extra_history_header_items
 
 
@@ -668,6 +1039,14 @@ contains
       vals(4)  = s% x_ctrl(7)
       names(5) = 'accretion_efficiency'
       vals(5)  = s% x_ctrl(8)
+      names(6) = 'pbh_mass_function'
+      vals(6)  = s% x_integer_ctrl(2)
+      names(7) = 'pbh_location_type'
+      vals(7)  = s% x_integer_ctrl(5)
+      names(8) = 'pbh_mass_nodes'
+      vals(8)  = nmass
+      names(9) = 'pbh_location_nodes'
+      vals(9)  = nloc
    end subroutine data_for_extra_history_header_items
 
 
