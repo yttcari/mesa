@@ -3,7 +3,7 @@
 cd "$(dirname "$0")"
 here=$PWD
 threads=${1:-2}
-out="$here/../zz_results"
+out="$here/runs/zz_results"
 runs=("N0 0 5d14" "5e14 1d13 5d14" "1.5e14 1d11 1.5d14" "1.7e14 1d11 1.7d14" "2e14 1d11 2d14" "1.7e14_N1e12 1d12 1.7d14")
 
 . ./paths.env
@@ -13,7 +13,7 @@ echo "build  $(date '+%F %T')"
 ./mk > mk.log 2>&1 || { echo "build failed, see mk.log"; exit 1; }
 
 setup () {   # name N M
-    d="$here/../zz_$1"
+    d="$here/runs/zz_$1"
     rm -rf "$d"; mkdir -p "$d"
     cp star inlist inlist_paths inlist_pgstar history_columns.list profile_columns.list gyre.in co_wd_settled.mod "$d"/
     sed -e "s|^max_age *=.*|max_age = 1d9|" \
@@ -26,18 +26,18 @@ setup () {   # name N M
 
 echo "smoke test  $(date '+%F %T')"
 setup smoke 1d13 5d14
-(cd "$here/../zz_smoke" && OMP_NUM_THREADS=$threads timeout 300 ./star > run.log 2>&1)
-if ! grep -q 'PBH populations' "$here/../zz_smoke/run.log" || [ "$(grep -c . "$here/../zz_smoke/LOGS/history.data" 2>/dev/null)" -lt 9 ]; then
-    echo "smoke test failed, see ../zz_smoke/run.log"; tail -n 30 "$here/../zz_smoke/run.log"; exit 1
+(cd "$here/runs/zz_smoke" && OMP_NUM_THREADS=$threads timeout 300 ./star > run.log 2>&1)
+if ! grep -q 'PBH populations' "$here/runs/zz_smoke/run.log" || [ "$(grep -c . "$here/runs/zz_smoke/LOGS/history.data" 2>/dev/null)" -lt 9 ]; then
+    echo "smoke test failed, see runs/zz_smoke/run.log"; tail -n 30 "$here/runs/zz_smoke/run.log"; exit 1
 fi
-grep -A16 'PBH populations' "$here/../zz_smoke/run.log"
-rm -rf "$here/../zz_smoke"
+grep -A16 'PBH populations' "$here/runs/zz_smoke/run.log"
+rm -rf "$here/runs/zz_smoke"
 
 echo "runs  $(date '+%F %T')  ($threads threads each)"
 for r in "${runs[@]}"; do
     set -- $r
     setup "$1" "$2" "$3"
-    (cd "$here/../zz_$1" && OMP_NUM_THREADS=$threads ./star > run.log 2>&1) &
+    (cd "$here/runs/zz_$1" && OMP_NUM_THREADS=$threads ./star > run.log 2>&1) &
     echo "  zz_$1  N = $2  M = $3 g  pid $!"
 done
 wait
@@ -46,16 +46,17 @@ echo "runs done  $(date '+%F %T')"
 mkdir -p "$out"
 for r in "${runs[@]}"; do
     set -- $r
-    printf '%-14s %s\n' "$1" "$(grep -h 'termination code' "$here/../zz_$1/run.log" | tail -n 1)"
+    printf '%-14s %s\n' "$1" "$(grep -h 'termination code' "$here/runs/zz_$1/run.log" | tail -n 1)"
 done | tee "$out/status.txt"
 
-cd "$out"
+cd "$here/runs"
 logs=""
-for r in "${runs[@]}"; do set -- $r; logs="$logs ../zz_$1/LOGS"; done
-MPLBACKEND=Agg python "$here/analyze_modes.py" $logs > modes.txt 2>&1
-cat modes.txt
+for r in "${runs[@]}"; do set -- $r; logs="$logs ./zz_$1/LOGS"; done
+MPLBACKEND=Agg python "$here/analyze_modes.py" $logs > zz_results/modes.txt 2>&1
+mv modes.png zz_results/
+cat zz_results/modes.txt
 
-python - $logs > pbh_summary.txt <<'EOF'
+python - $logs > zz_results/pbh_summary.txt <<'EOF'
 import sys
 import mesa_reader as mr
 for d in sys.argv[2:]:
@@ -66,5 +67,5 @@ for d in sys.argv[2:]:
     print(f"{d:24s} max PBH heat {h.extra_L[i]:.3e} Lsun at {h.star_age[i]:.3e} yr "
           f"(Teff {10**h.log_Teff[i]:.0f} K, star {10**h.log_L[i]:.3e} Lsun); {fate}")
 EOF
-cat pbh_summary.txt
+cat zz_results/pbh_summary.txt
 echo "done  $(date '+%F %T')  results in $out"

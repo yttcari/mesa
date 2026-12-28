@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 here=$PWD
 threads=${1:-2}
 max_age=${2:-1.38d10}
-out="$here/../ev_results"
+out="$here/runs/ev_results"
 common="max_age=$max_age x_logical_ctrl(1)=.false. x_logical_ctrl(3)=.false. x_ctrl(3)=1d-2 x_ctrl(1)=5d14 x_ctrl(2)=1d12 x_ctrl(6)=0d0 x_ctrl(7)=0d0 x_ctrl(8)=0d0 x_integer_ctrl(2)=0 x_integer_ctrl(5)=0 x_integer_ctrl(7)=0 x_logical_ctrl(2)=.true. pgstar_flag=.false."
 runs=("N0 x_ctrl(2)=0d0"
       "fixed x_logical_ctrl(2)=.false."
@@ -23,7 +23,7 @@ echo "runs  $(date '+%F %T')  ($threads threads each, max_age $max_age)"
 for r in "${runs[@]}"; do
     set -- $r
     name=$1; shift
-    d="$here/../ev_$name"
+    d="$here/runs/ev_$name"
     rm -rf "$d"; mkdir -p "$d"
     cp star inlist inlist_paths inlist_pgstar history_columns.list profile_columns.list gyre.in co_wd_settled.mod "$d"/
     args=()
@@ -38,15 +38,15 @@ wait
 echo "runs done  $(date '+%F %T')"
 
 mkdir -p "$out"
-cd "$out"
+cd "$here/runs"
 logs=""
 for r in "${runs[@]}"; do
     set -- $r
-    printf '%-18s %s\n' "$1" "$(grep -h 'termination code' "$here/../ev_$1/run.log" | tail -n 1)"
-done | tee status.txt
-for r in "${runs[@]}"; do set -- $r; logs="$logs ../ev_$1/LOGS"; done
+    printf '%-18s %s\n' "$1" "$(grep -h 'termination code' "ev_$1/run.log" | tail -n 1)"
+done | tee ev_results/status.txt
+for r in "${runs[@]}"; do set -- $r; logs="$logs ./ev_$1/LOGS"; done
 
-MPLBACKEND=Agg python - $logs > summary.txt <<'EOF'
+MPLBACKEND=Agg python - $logs > ev_results/summary.txt <<'EOF'
 import sys
 import matplotlib.pyplot as plt
 import mesa_reader as mr
@@ -89,7 +89,7 @@ ax[1, 1].set(xscale="log", xlabel="cooling age [yr]", ylabel=r"$\Delta T_\mathrm
              title=f"difference from {name(runs[0])} at the same age")
 for a in ax.flat:
     a.legend(fontsize=7)
-fig.savefig("evolution.png", dpi=150)
+fig.savefig("ev_results/evolution.png", dpi=150)
 EOF
-cat summary.txt
+cat ev_results/summary.txt
 echo "done  $(date '+%F %T')  results in $out"
