@@ -2,7 +2,7 @@
 # usage: ./blackhawk_grid.sh [M1 M2 ...]      (PBH masses in g; default 10 per decade, 5e13-3e15)
 #
 # Instantaneous BlackHawk spectra (Hazma, 500 energies 1e-6-5 GeV) for the PBH mass grid,
-# written to $PBH_SPECTRA_DIR/M<mass>/ (which must lie under $BLACKHAWK_DIR/results), with
+# written to $PBH_SPECTRA_DIR/<PBH_GRID_PREFIX><mass>/ (under $BLACKHAWK_DIR/results), with
 # $BLACKHAWK_DIR/parameters.txt as the template.
 # Masses that already have both spectra are skipped. Hazma needs the spectrum to fall off
 # below 5 GeV, so masses below ~5e13 g (k T_H > 200 MeV) are not reliable.
@@ -14,7 +14,7 @@ cd "$BLACKHAWK_DIR"
 masses=${*:-$(awk 'BEGIN { for (x = 13.7; x < 15.55; x += 0.1) printf "%.2g ", 10^x }')}
 sub=${PBH_SPECTRA_DIR#"$BLACKHAWK_DIR"/results/}   # destination_folder is relative to results/
 for M in $masses; do
-    f=M$(printf '%g' "$M")
+    f=${PBH_GRID_PREFIX:-M}$(printf '%g' "$M")
     d="$PBH_SPECTRA_DIR/$f"
     [ -f "$d/instantaneous_primary_spectra.txt" ] && [ -f "$d/instantaneous_secondary_spectra.txt" ] && continue
     sed -e "s|^destination_folder *=[^#]*|destination_folder = $sub/$f |" \
