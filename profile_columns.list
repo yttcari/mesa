@@ -62,7 +62,7 @@
    !vel_km_per_s ! velocity at outer boundary of zone (km/s) -- 0 if no velocity variable
 
    radius ! radius at outer boundary of zone (in Rsun units)
-   !radius_cm ! radius at outer boundary of zone (in centimeters)
+   radius_cm ! radius at outer boundary of zone (in centimeters)
    !radius_km ! radius at outer boundary of zone (in kilometers)
    !logR_cm ! log10 radius at outer boundary of zone (in centimeters)
    !rmid ! radius at center by mass of zone (in Rsun units)
@@ -155,7 +155,7 @@
    grada ! dlnT_dlnP at constant S
    !dE_dRho ! at constant T
    !cv ! specific heat at constant volume
-   !cp ! specific heat at constant total pressure
+   cp ! specific heat at constant total pressure
 
    !log_CpT
    !gamma1 ! dlnP_dlnRho at constant S
@@ -358,7 +358,7 @@
 
 
 !# Opacity
-   !opacity ! opacity measured at center of zone
+   opacity ! opacity measured at center of zone
    log_opacity ! log10(opacity)
    !dkap_dlnrho_face ! partial derivative of opacity wrt. ln rho (at T=const) at outer edge of cell
       !  (was previously called dkap_dlnrho_at_face)
